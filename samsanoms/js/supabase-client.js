@@ -5,10 +5,10 @@ export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiO
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-// 관리자 허용 사원번호 (이호선: 6710, 오겸경: 7028, 어드민: 9134)
+// 관리자 허용 번호 (이호선 6710, 오겸경 7028, 어드민 9134)
 export const ADMIN_CODES = ['6710', '7028', '9134'];
 
-// 직책별 기본 급여표
+// 직책별 기본 급여
 export const POSITION_SALARIES = {
   '사장·대표이사': 55000,
   '반장': 50000,
@@ -18,77 +18,11 @@ export const POSITION_SALARIES = {
   '수습사원': 20000
 };
 
-// 한국 표준시(KST) 기준 오늘 날짜 문자열 (YYYY-MM-DD)
-export function getKSTDateString(dateObj = new Date()) {
-  const kst = new Date(dateObj.getTime() + 9 * 60 * 60 * 1000);
-  return kst.toISOString().slice(0, 10);
-}
-
-// KST 시각 포맷 (HH:MM)
-export function formatTime(isoString) {
-  if (!isoString) return '-';
-  const d = new Date(isoString);
-  return d.toLocaleTimeString('ko-KR', {
-    timeZone: 'Asia/Seoul',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  });
-}
-
-// KST 날짜+시각 포맷
-export function formatDateTime(isoString) {
-  if (!isoString) return '-';
-  const d = new Date(isoString);
-  return d.toLocaleString('ko-KR', {
-    timeZone: 'Asia/Seoul',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  });
-}
-
-// 분을 "X시간 Y분"으로 변환
-export function formatMinutes(mins) {
-  const total = Math.max(0, Math.floor(mins || 0));
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-  return h > 0 ? `${h}시간 ${m}분` : `${m}분`;
-}
-
-// 토스트 알림
-export function showToast(msg) {
-  let el = document.getElementById('global-toast');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'global-toast';
-    el.className = 'toast';
-    document.body.appendChild(el);
-  }
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(el._timer);
-  el._timer = setTimeout(() => el.classList.remove('show'), 3000);
-}
-
-// 관리자 전용 감사 로그 기록
-export async function writeAuditLog(actorCode, actorName, category, action, details = '') {
-  await supabase.from('audit_logs').insert({
-    actor_code: actorCode || 'SYSTEM',
-    actor_name: actorName || '시스템',
-    category,
-    action,
-    details
-  });
-}
-
 export function isProbationEmployee(emp) {
   return emp?.position === '수습사원' || emp?.status === 'probation';
 }
 
-// 노선별 배차시간표 및 주요 정류장 (2026.11.21 기준)
+// 노선별 배차시간표 및 주요 정류장
 export const ROUTE_GUIDE = {
   '101번': {
     interval: '12분 간격',
@@ -111,7 +45,67 @@ export const ROUTE_GUIDE = {
   }
 };
 
-// 40분 경과 미종료 운행 자동 만료 및 자정 이후 미종료 운행 자동 정리
+export function getKSTDateString(dateObj = new Date()) {
+  const kst = new Date(dateObj.getTime() + 9 * 60 * 60 * 1000);
+  return kst.toISOString().slice(0, 10);
+}
+
+export function formatTime(isoString) {
+  if (!isoString) return '-';
+  const d = new Date(isoString);
+  return d.toLocaleTimeString('ko-KR', {
+    timeZone: 'Asia/Seoul',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  });
+}
+
+export function formatDateTime(isoString) {
+  if (!isoString) return '-';
+  const d = new Date(isoString);
+  return d.toLocaleString('ko-KR', {
+    timeZone: 'Asia/Seoul',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  });
+}
+
+export function formatMinutes(mins) {
+  const total = Math.max(0, Math.floor(mins || 0));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h > 0 ? `${h}시간 ${m}분` : `${m}분`;
+}
+
+export function showToast(msg) {
+  let el = document.getElementById('global-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'global-toast';
+    el.className = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+export async function writeAuditLog(actorCode, actorName, category, action, details = '') {
+  await supabase.from('audit_logs').insert({
+    actor_code: actorCode || 'SYSTEM',
+    actor_name: actorName || '시스템',
+    category,
+    action,
+    details
+  });
+}
+
+// 40분 경과 및 자정 이후 미종료 운행 자동 만료
 export async function runAutoMaintenance() {
   const now = new Date();
   const todayKST = getKSTDateString(now);
@@ -153,7 +147,7 @@ export async function runAutoMaintenance() {
         vehicle_no: trip.vehicle_no,
         action_type: 'EXPIRE',
         before_info: `운행중 (${formatTime(trip.departure_time)} 출발)`,
-        after_info: '자동 만료 (과거 기록 보존)',
+        after_info: '자동 만료',
         reason: expireReason,
         actor_name: '자동관리시스템'
       });
