@@ -13,7 +13,6 @@
   --text-3: #8B95A1;
   --line: #E5E8EB;
 
-  /* 출근현황 3색 */
   --green-bg: #E8F8EE;
   --green-tx: #15803D;
   --blue-bg: #E8F3FF;
@@ -47,7 +46,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 상단 바 */
 .topbar {
   position: sticky;
   top: 0;
@@ -117,7 +115,6 @@ body {
   background: var(--whale-tint);
 }
 
-/* 컨테이너 */
 .container {
   max-width: 760px;
   margin: 0 auto;
@@ -128,7 +125,6 @@ body {
   max-width: 1120px;
 }
 
-/* 진입 애니메이션 */
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
@@ -138,7 +134,6 @@ body {
   animation: fadeUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* 메인 런처 */
 .launcher-wrap {
   min-height: calc(100vh - 60px);
   display: flex;
@@ -227,7 +222,6 @@ body {
   color: var(--whale);
 }
 
-/* 토스풍 카드 */
 .card {
   background: var(--surface);
   border-radius: var(--r-xl);
@@ -252,7 +246,6 @@ body {
   color: var(--text-1);
 }
 
-/* 종사자 포털 액션 버튼 허브 */
 .hub-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -339,7 +332,6 @@ body {
   margin-top: 2px;
 }
 
-/* 통계 3열 */
 .stat-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -371,7 +363,6 @@ body {
   letter-spacing: -0.4px;
 }
 
-/* 알림 배너 (30분 근무확인, 현재 운행중) */
 .banner-card {
   background: var(--whale-soft);
   border-radius: var(--r-lg);
@@ -389,7 +380,6 @@ body {
   border: 2px solid var(--whale);
 }
 
-/* 버튼 */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -455,7 +445,6 @@ body {
   width: 100%;
 }
 
-/* 뒤로가기 버튼 */
 .back-btn {
   display: inline-flex;
   align-items: center;
@@ -474,7 +463,6 @@ body {
   color: var(--whale);
 }
 
-/* 세그먼트 탭 */
 .seg-tabs {
   display: flex;
   gap: 6px;
@@ -514,7 +502,6 @@ body {
   animation: fadeUp 0.22s ease both;
 }
 
-/* 폼 */
 .form-stack {
   display: flex;
   flex-direction: column;
@@ -552,7 +539,6 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--whale);
 }
 
-/* 선택 칩 (노선/방면 선택용) */
 .chip-group {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -578,7 +564,6 @@ input:focus, select:focus, textarea:focus {
   color: var(--whale);
 }
 
-/* 리스트 & 테이블 */
 .list-item {
   display: flex;
   align-items: center;
@@ -622,7 +607,6 @@ td {
   vertical-align: middle;
 }
 
-/* 배지 */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -640,7 +624,52 @@ td {
 .badge-danger { background: var(--red-bg); color: var(--red-tx); }
 .badge-warn { background: var(--amber-bg); color: var(--amber-tx); }
 
-/* 모달 */
+.step-flow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.step-node {
+  flex: 1;
+  background: var(--bg);
+  border-radius: var(--r-md);
+  padding: 14px 16px;
+  text-align: center;
+  border: 1.5px solid transparent;
+}
+
+.step-node.done {
+  background: var(--green-bg);
+  color: var(--green-tx);
+}
+
+.step-node.active {
+  background: var(--whale-soft);
+  border-color: var(--whale);
+  color: var(--whale);
+}
+
+.step-arrow {
+  font-weight: 800;
+  color: var(--text-3);
+}
+
+.route-guide-box {
+  background: var(--bg);
+  border-radius: var(--r-md);
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+.route-stops {
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.7;
+  margin-top: 8px;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -703,7 +732,6 @@ td {
   margin-top: 18px;
 }
 
-/* 토스트 */
 .toast {
   position: fixed;
   bottom: 26px;
@@ -743,50 +771,4 @@ td {
   .launcher-title h1 {
     font-size: 25px;
   }
-}
-/* 수습사원 교육 스텝 카드 */
-.step-flow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 18px;
-}
-
-.step-node {
-  flex: 1;
-  background: var(--bg);
-  border-radius: var(--r-md);
-  padding: 14px 16px;
-  text-align: center;
-  border: 1.5px solid transparent;
-}
-
-.step-node.done {
-  background: var(--green-bg);
-  color: var(--green-tx);
-}
-
-.step-node.active {
-  background: var(--whale-soft);
-  border-color: var(--whale);
-  color: var(--whale);
-}
-
-.step-arrow {
-  font-weight: 800;
-  color: var(--text-3);
-}
-
-.route-guide-box {
-  background: var(--bg);
-  border-radius: var(--r-md);
-  padding: 16px;
-  margin-bottom: 12px;
-}
-
-.route-stops {
-  font-size: 13.5px;
-  color: var(--text-2);
-  line-height: 1.7;
-  margin-top: 8px;
 }
