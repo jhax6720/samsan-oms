@@ -1,5 +1,7 @@
 import {
   supabase,
+  ROUTE_GUIDE,
+  getKSTDateString,
   formatTime,
   formatDateTime,
   runAutoMaintenance,
@@ -14,6 +16,48 @@ document.querySelectorAll('.seg-btn').forEach((btn) => {
     document.getElementById(btn.dataset.tab).classList.add('active');
   });
 });
+
+// 노선별 실시간 배차간격 계산
+function calcRealTimeHeadway(routeNo, todayTrips, activeTrips) {
+  const defaultMin = ROUTE_GUIDE[routeNo]?.defaultInterval || 12;
+  const routeToday = todayTrips.filter((t) => t.route_no === routeNo);
+  const routeActive = activeTrips.filter((t) => t.route_no === routeNo);
+
+  const gaps = [];
+  ['월송 방면', '삼산 방면'].forEach((dir) => {
+    const times = routeToday
+      .filter((t) => t.direction === dir)
+      .map((t) => new Date(t.departure_time).getTime())
+      .sort((a, b) => a - b);
+
+    for (let i = 1; i < times.length; i++) {
+      const diffMin = Math.round((times[i] - times[i - 1]) / 60000);
+      if (diffMin > 0 && diffMin <= 120) {
+        gaps.push(diffMin);
+      }
+    }
+  });
+
+  if (gaps.length > 0) {
+    const recent = gaps.slice(-4);
+    const avg = Math.round(recent.reduce((a, b) => a + b, 0) / recent.length);
+    return `실시간 배차간격 ${avg}분`;
+  }
+
+  if (routeActive.length >= 2) {
+    const times = routeActive
+      .map((t) => new Date(t.departure_time).getTime())
+      .sort((a, b) => a - b);
+    const diffMin = Math.round((times[times.length - 1] - times[0]) / 60000);
+    if (diffMin > 0) return `실시간 배차간격 약 ${diffMin}분`;
+  }
+
+  if (routeActive.length === 1) {
+    return `단독 운행 중 (기본 ${defaultMin}분)`;
+  }
+
+  return `운행 대기 (기본 ${defaultMin}분)`;
+}
 
 function renderRouteList(trips) {
   if (!trips || trips.length === 0) {
@@ -44,18 +88,32 @@ function renderRouteList(trips) {
 
 export async function loadBusInfo(manual = false) {
   await runAutoMaintenance();
+  const today = getKSTDateString();
 
-  const { data: activeTrips } = await supabase
-    .from('dispatches')
-    .select('*, employees(name, nickname)')
-    .eq('status', 'active')
-    .order('departure_time', { ascending: true });
+  const [{ data: activeTrips }, { data: todayTrips }] = await Promise.all([
+    supabase
+      .from('dispatches')
+      .select('*, employees(name, nickname)')
+      .eq('status', 'active')
+      .order('departure_time', { ascending: true }),
+    supabase
+      .from('dispatches')
+      .select('route_no, direction, departure_time, status')
+      .eq('operation_date', today)
+      .in('status', ['active', 'completed'])
+      .order('departure_time', { ascending: true })
+  ]);
 
-  const list101 = (activeTrips || []).filter((t) => t.route_no === '101번');
-  const list202 = (activeTrips || []).filter((t) => t.route_no === '202번');
+  const activeList = activeTrips || [];
+  const todayList = todayTrips || [];
+
+  const list101 = activeList.filter((t) => t.route_no === '101번');
+  const list202 = activeList.filter((t) => t.route_no === '202번');
 
   document.getElementById('count-101').textContent = `${list101.length}대`;
   document.getElementById('count-202').textContent = `${list202.length}대`;
+  document.getElementById('headway-101').textContent = calcRealTimeHeadway('101번', todayList, activeList);
+  document.getElementById('headway-202').textContent = calcRealTimeHeadway('202번', todayList, activeList);
   document.getElementById('list-101').innerHTML = renderRouteList(list101);
   document.getElementById('list-202').innerHTML = renderRouteList(list202);
 
