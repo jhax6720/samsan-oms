@@ -1,64 +1,110 @@
-<!DOCTYPE html>
-<html lang="ko">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>버스운행정보 - 삼산여객 운행관리 시스템</title>
-  <link rel="stylesheet" href="css/style.css" />
-</head>
-<body>
-  <header class="topbar">
-    <a href="index.html?home=1" class="brand">
-      <span class="brand-dot"></span>
-      <span class="brand-title">버스운행정보</span>
-    </a>
-    <div class="nav-actions">
-      <a href="index.html?home=1" class="nav-chip">처음으로</a>
-      <a href="portal.html" class="nav-chip primary">종사자 포털</a>
-    </div>
-  </header>
+import {
+  supabase,
+  formatTime,
+  formatDateTime,
+  runAutoMaintenance,
+  showToast
+} from './supabase-client.js';
 
-  <main class="container fade-up">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-      <h1 style="font-size:24px; font-weight:800; letter-spacing:-0.6px;">지금 운행 중인 버스예요</h1>
-      <button type="button" class="btn btn-soft btn-sm" id="btn-refresh">새로고침</button>
-    </div>
+document.querySelectorAll('.seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
 
-    <div class="seg-tabs">
-      <button type="button" class="seg-btn active" data-tab="view-live">실시간 운행</button>
-      <button type="button" class="seg-btn" data-tab="view-logs">변동 · 취소 내역</button>
-    </div>
+function renderRouteList(trips) {
+  if (!trips || trips.length === 0) {
+    return `<div class="empty-box">지금 운행 중인 차량이 없어요</div>`;
+  }
 
-    <section id="view-live" class="tab-panel active">
-      <div class="card">
-        <div class="card-head">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span class="section-title">101번</span>
-            <span class="badge badge-working" id="count-101">0대</span>
+  return trips
+    .map((t) => {
+      const isWolsong = t.direction === '월송 방면';
+      const dirBadge = isWolsong
+        ? '<span class="badge badge-whale">월송 방면</span>'
+        : '<span class="badge badge-completed">삼산 방면</span>';
+      const driver = t.employees?.nickname || t.employees?.name || t.emp_code;
+
+      return `
+        <div class="list-item">
+          <div style="display:flex; align-items:center; gap:10px;">
+            ${dirBadge}
+            <strong style="font-size:17px;">${t.vehicle_no}호</strong>
+            <span style="font-size:14px; color:var(--text-2);">${driver}</span>
           </div>
-          <span style="font-size:12.5px; color:var(--text-3);" id="last-updated">-</span>
+          <strong style="font-size:16px; color:var(--whale);">${formatTime(t.departure_time)} 출발</strong>
         </div>
-        <div id="list-101"></div>
-      </div>
+      `;
+    })
+    .join('');
+}
 
-      <div class="card">
-        <div class="card-head">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span class="section-title">202번</span>
-            <span class="badge badge-working" id="count-202">0대</span>
+export async function loadBusInfo(manual = false) {
+  await runAutoMaintenance();
+
+  const { data: activeTrips } = await supabase
+    .from('dispatches')
+    .select('*, employees(name, nickname)')
+    .eq('status', 'active')
+    .order('departure_time', { ascending: true });
+
+  const list101 = (activeTrips || []).filter((t) => t.route_no === '101번');
+  const list202 = (activeTrips || []).filter((t) => t.route_no === '202번');
+
+  document.getElementById('count-101').textContent = `${list101.length}대`;
+  document.getElementById('count-202').textContent = `${list202.length}대`;
+  document.getElementById('list-101').innerHTML = renderRouteList(list101);
+  document.getElementById('list-202').innerHTML = renderRouteList(list202);
+
+  const { data: logs } = await supabase
+    .from('dispatch_logs')
+    .select('*')
+    .in('action_type', ['CHANGE', 'CANCEL', 'EXPIRE', 'REGISTER'])
+    .order('created_at', { ascending: false })
+    .limit(40);
+
+  const typeBadge = {
+    REGISTER: '<span class="badge badge-working">등록</span>',
+    CHANGE: '<span class="badge badge-warn">변경</span>',
+    CANCEL: '<span class="badge badge-danger">취소</span>',
+    EXPIRE: '<span class="badge badge-off">만료</span>'
+  };
+
+  const logBox = document.getElementById('dispatch-log-list');
+  if (!logs || logs.length === 0) {
+    logBox.innerHTML = `<div class="empty-box">아직 변동이나 취소 내역이 없어요</div>`;
+  } else {
+    logBox.innerHTML = logs
+      .map(
+        (l) => `
+        <div class="list-item">
+          <div>
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+              ${typeBadge[l.action_type] || ''}
+              <strong>${l.route_no || '-'} · ${l.direction || '-'} (${l.vehicle_no || '-'}호)</strong>
+            </div>
+            <div style="font-size:13.5px; color:var(--text-2);">
+              ${l.before_info} → <strong>${l.after_info}</strong>
+            </div>
+            ${l.reason ? `<div style="font-size:13px; color:var(--text-3); margin-top:2px;">사유: ${l.reason}</div>` : ''}
+          </div>
+          <div style="text-align:right; font-size:12.5px; color:var(--text-3);">
+            <div>${l.emp_name || '-'}</div>
+            <div>${formatDateTime(l.created_at)}</div>
           </div>
         </div>
-        <div id="list-202"></div>
-      </div>
-    </section>
+      `
+      )
+      .join('');
+  }
 
-    <section id="view-logs" class="tab-panel">
-      <div class="card">
-        <div id="dispatch-log-list"></div>
-      </div>
-    </section>
-  </main>
+  document.getElementById('last-updated').textContent = `${formatTime(new Date().toISOString())} 기준`;
+  if (manual) showToast('운행정보를 새로 불러왔어요.');
+}
 
-  <script type="module" src="js/bus-info.js"></script>
-</body>
-</html>
+document.getElementById('btn-refresh').addEventListener('click', () => loadBusInfo(true));
+loadBusInfo(false);
+setInterval(() => loadBusInfo(false), 30000);
