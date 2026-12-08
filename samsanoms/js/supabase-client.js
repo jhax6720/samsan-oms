@@ -10,11 +10,12 @@ export const ADMIN_CODES = ['6710', '7028', '9134'];
 
 // 직책별 기본 급여표
 export const POSITION_SALARIES = {
-  '사장·대표이사': 35000,
-  '반장': 30000,
-  '주임': 25000,
-  '선임': 21000,
-  '사원': 18000
+  '사장·대표이사': 55000,
+  '반장': 50000,
+  '주임': 40000,
+  '선임': 30000,
+  '사원': 25000,
+  '수습사원': 20000
 };
 
 // 한국 표준시(KST) 기준 오늘 날짜 문자열 (YYYY-MM-DD)
@@ -82,6 +83,33 @@ export async function writeAuditLog(actorCode, actorName, category, action, deta
     details
   });
 }
+
+export function isProbationEmployee(emp) {
+  return emp?.position === '수습사원' || emp?.status === 'probation';
+}
+
+// 노선별 배차시간표 및 주요 정류장 (2026.11.21 기준)
+export const ROUTE_GUIDE = {
+  '101번': {
+    interval: '12분 간격',
+    wolsong: '00 · 12 · 24 · 36 · 48',
+    samsan: '12 · 24 · 36 · 48 · 00',
+    stops: [
+      '삼산터미널', '삼산리마을회관', '삼산항', '삼산중학교', '벼건조저장센터',
+      '상수마을', '월송119안전센터', '월송2리마을회관', '월송1리', '월송항'
+    ]
+  },
+  '202번': {
+    interval: '10분 간격',
+    wolsong: '05 · 15 · 25 · 35 · 45 · 55',
+    samsan: '25 · 35 · 45 · 55 · 05 · 15',
+    stops: [
+      '삼산터미널', '부서자동차', '삼산낚시터·삼산교', '울진수렵장',
+      '삼산운전면허시험장입구', '사하원전·갈매입구', '갈매',
+      '구산2리마을회관', '월송항', '월송2리마을회관', '월송해수욕장'
+    ]
+  }
+};
 
 // 40분 경과 미종료 운행 자동 만료 및 자정 이후 미종료 운행 자동 정리
 export async function runAutoMaintenance() {
