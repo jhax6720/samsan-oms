@@ -8,6 +8,10 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 // 관리자 허용 번호 (이호선 6710, 오겸경 7028, 어드민 9134)
 export const ADMIN_CODES = ['6710', '7028', '9134'];
 
+// 기본 프로필 이미지 (samsanoms/basic.ping, 미존재 시 basic.png 폴백)
+export const DEFAULT_AVATAR = 'basic.ping';
+export const FALLBACK_AVATAR = 'basic.png';
+
 // 직책별 기본 급여
 export const POSITION_SALARIES = {
   '사장·대표이사': 55000,
@@ -22,9 +26,70 @@ export function isProbationEmployee(emp) {
   return emp?.position === '수습사원' || emp?.status === 'probation';
 }
 
+export function getAvatarUrl(emp) {
+  return emp?.profile_image || DEFAULT_AVATAR;
+}
+
+export function avatarImgTag(emp, extraClass = '') {
+  const src = getAvatarUrl(emp);
+  return `<img src="${src}" alt="프로필" class="avatar ${extraClass}" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${FALLBACK_AVATAR}';}" />`;
+}
+
+// 급여 지급률 및 지급액 계산 (10탕 이상 100%, 1~9탕 10%~90%, 사장 재량 예외 100%)
+export function calculatePay(emp, trips, isExceptionFullPay = false) {
+  const fullBase = POSITION_SALARIES[emp.position] ?? emp.base_salary ?? 20000;
+  const count = Math.max(0, Number(trips) || 0);
+  const isNormal = count >= 10 || Boolean(isExceptionFullPay);
+  const payRate = isNormal ? 100 : Math.min(90, count * 10);
+  const basePay = Math.round((fullBase * payRate) / 100);
+  return { fullBase, payRate, basePay, isNormal };
+}
+
+// 해당 연·월의 셋째주 토요일 날짜 반환 (YYYY-MM-DD)
+export function getThirdSaturday(year, month1Based) {
+  let satCount = 0;
+  for (let day = 1; day <= 31; day++) {
+    const d = new Date(year, month1Based - 1, day);
+    if (d.getMonth() !== month1Based - 1) break;
+    if (d.getDay() === 6) {
+      satCount++;
+      if (satCount === 3) {
+        return `${year}-${String(month1Based).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+    }
+  }
+  return `${year}-${String(month1Based).padStart(2, '0')}-21`;
+}
+
+// 프로필 사진 업로드용 자동 리사이즈 (정사각형 240px JPEG)
+export function resizeImageFile(file, maxSize = 240) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const size = Math.min(img.width, img.height);
+        const sx = (img.width - size) / 2;
+        const sy = (img.height - size) / 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = maxSize;
+        canvas.height = maxSize;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, sx, sy, size, size, 0, 0, maxSize, maxSize);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 // 노선별 배차시간표 및 주요 정류장
 export const ROUTE_GUIDE = {
   '101번': {
+    defaultInterval: 12,
     interval: '12분 간격',
     wolsong: '00 · 12 · 24 · 36 · 48',
     samsan: '12 · 24 · 36 · 48 · 00',
@@ -34,6 +99,7 @@ export const ROUTE_GUIDE = {
     ]
   },
   '202번': {
+    defaultInterval: 10,
     interval: '10분 간격',
     wolsong: '05 · 15 · 25 · 35 · 45 · 55',
     samsan: '25 · 35 · 45 · 55 · 05 · 15',
