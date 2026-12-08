@@ -1,6 +1,5 @@
 import { supabase, getKSTDateString, formatTime, writeAuditLog } from './supabase-client.js';
 
-// 기본 배차시간표 기준 가장 가까운 이용 가능한 출발시각 자동 계산
 export async function calculateNextDeparture(routeNo, direction) {
   const { data: tt } = await supabase
     .from('route_timetables')
@@ -10,15 +9,14 @@ export async function calculateNextDeparture(routeNo, direction) {
     .single();
 
   if (!tt || !tt.is_active) {
-    throw new Error(`${routeNo}은(는) 현재 운행하지 않는 노선입니다.`);
+    throw new Error(`${routeNo}은 현재 운행하지 않는 노선이에요.`);
   }
 
   const minutesList = [...tt.minutes_list].map(Number).sort((a, b) => a - b);
   if (minutesList.length === 0) {
-    throw new Error('등록된 기본 배차시간표가 없습니다.');
+    throw new Error('등록된 배차시간표가 없어요.');
   }
 
-  // 현재 시간 기준 오늘 활성/예정 배차 조회 (중복 시간대 방지용)
   const today = getKSTDateString();
   const { data: existing } = await supabase
     .from('dispatches')
@@ -32,14 +30,12 @@ export async function calculateNextDeparture(routeNo, direction) {
     (existing || []).map((d) => new Date(d.departure_time).setSeconds(0, 0))
   );
 
-  // 현재 KST 시각부터 최대 24시간 내 가장 가까운 가용 슬롯 탐색
   const now = new Date();
   const base = new Date(now);
   base.setSeconds(0, 0);
 
   for (let hourOffset = 0; hourOffset < 24; hourOffset++) {
     const candidateHour = new Date(base.getTime() + hourOffset * 3600 * 1000);
-    // KST 기준 시(hour) 추출
     const kstHour = Number(
       candidateHour.toLocaleTimeString('en-US', {
         timeZone: 'Asia/Seoul',
@@ -49,13 +45,11 @@ export async function calculateNextDeparture(routeNo, direction) {
     );
 
     for (const min of minutesList) {
-      // KST 기준 정확한 Date 생성
       const dateStr = getKSTDateString(candidateHour);
       const hh = String(kstHour % 24).padStart(2, '0');
       const mm = String(min).padStart(2, '0');
       const slotDate = new Date(`${dateStr}T${hh}:${mm}:00+09:00`);
 
-      // 현재 시각보다 최소 1분 전 이후이면서 중복되지 않은 시간대
       if (slotDate.getTime() >= now.getTime() - 60 * 1000) {
         const key = slotDate.setSeconds(0, 0);
         if (!occupiedTimestamps.has(key)) {
@@ -65,16 +59,15 @@ export async function calculateNextDeparture(routeNo, direction) {
     }
   }
 
-  throw new Error('배정 가능한 시간대를 찾을 수 없습니다.');
+  throw new Error('배정할 수 있는 시간대가 없어요.');
 }
 
-// 배차 등록 실행
 export async function registerDispatch({ emp, sessionId, routeNo, direction, vehicleNo }) {
   if (emp.status === 'resigned') {
-    throw new Error('퇴사 처리된 사원은 신규 배차를 등록할 수 없습니다.');
+    throw new Error('퇴사 처리된 사원은 배차를 등록할 수 없어요.');
   }
   if (routeNo === '102번') {
-    throw new Error('102번 노선은 폐지되어 배차할 수 없습니다.');
+    throw new Error('102번은 폐지된 노선이에요.');
   }
 
   const departureTime = await calculateNextDeparture(routeNo, direction);
@@ -107,8 +100,8 @@ export async function registerDispatch({ emp, sessionId, routeNo, direction, veh
     vehicle_no: vehicleNo.trim(),
     action_type: 'REGISTER',
     before_info: '-',
-    after_info: `${routeNo} ${direction} / 차량 ${vehicleNo} / 출발 ${formatTime(departureTime)}`,
-    reason: '신규 배차 등록',
+    after_info: `${routeNo} ${direction} / ${vehicleNo}호 / ${formatTime(departureTime)} 출발`,
+    reason: '배차 등록',
     actor_name: emp.name
   });
 
@@ -117,16 +110,15 @@ export async function registerDispatch({ emp, sessionId, routeNo, direction, veh
     emp.name,
     '배차관리',
     '배차 등록',
-    `${routeNo} ${direction} (${vehicleNo}) - 출발 ${formatTime(departureTime)}`
+    `${routeNo} ${direction} (${vehicleNo}호) - ${formatTime(departureTime)}`
   );
 
   return created;
 }
 
-// 배차 변경 또는 취소
 export async function modifyOrCancelDispatch({ dispatch, actorName, actorCode, mode, newDepartureHHMM, reason }) {
   if (!reason || !reason.trim()) {
-    throw new Error('변경 또는 취소 사유를 반드시 입력해야 합니다.');
+    throw new Error('사유를 입력해 주세요.');
   }
 
   if (mode === 'CANCEL') {
@@ -146,17 +138,16 @@ export async function modifyOrCancelDispatch({ dispatch, actorName, actorCode, m
       vehicle_no: dispatch.vehicle_no,
       action_type: 'CANCEL',
       before_info: `${dispatch.route_no} ${dispatch.direction} (${formatTime(dispatch.departure_time)})`,
-      after_info: '배차 취소됨',
+      after_info: '배차 취소',
       reason: reason.trim(),
       actor_name: actorName
     });
 
-    await writeAuditLog(actorCode, actorName, '배차관리', '배차 취소', `ID:${dispatch.id} / 사유: ${reason}`);
+    await writeAuditLog(actorCode, actorName, '배차관리', '배차 취소', `ID:${dispatch.id} / ${reason}`);
   } else if (mode === 'CHANGE') {
-    if (!newDepartureHHMM) throw new Error('변경할 출발시각을 입력하세요.');
+    if (!newDepartureHHMM) throw new Error('바꿀 출발시각을 입력해 주세요.');
     const newIso = `${dispatch.operation_date}T${newDepartureHHMM}:00+09:00`;
 
-    // 동일 시간대 중복 확인
     const { data: dup } = await supabase
       .from('dispatches')
       .select('id')
@@ -168,7 +159,7 @@ export async function modifyOrCancelDispatch({ dispatch, actorName, actorCode, m
       .in('status', ['active', 'completed']);
 
     if (dup && dup.length > 0) {
-      throw new Error('해당 출발시각에 이미 다른 배차가 존재합니다.');
+      throw new Error('그 시간대에 이미 다른 배차가 있어요.');
     }
 
     const oldTimeStr = formatTime(dispatch.departure_time);
@@ -190,8 +181,8 @@ export async function modifyOrCancelDispatch({ dispatch, actorName, actorCode, m
       direction: dispatch.direction,
       vehicle_no: dispatch.vehicle_no,
       action_type: 'CHANGE',
-      before_info: `출발시각 ${oldTimeStr}`,
-      after_info: `출발시각 ${newDepartureHHMM}`,
+      before_info: `출발 ${oldTimeStr}`,
+      after_info: `출발 ${newDepartureHHMM}`,
       reason: reason.trim(),
       actor_name: actorName
     });
@@ -201,20 +192,18 @@ export async function modifyOrCancelDispatch({ dispatch, actorName, actorCode, m
       actorName,
       '배차관리',
       '배차 시각 변경',
-      `ID:${dispatch.id} (${oldTimeStr} -> ${newDepartureHHMM}) / 사유: ${reason}`
+      `ID:${dispatch.id} (${oldTimeStr} -> ${newDepartureHHMM}) / ${reason}`
     );
   }
 }
 
-// 운행종료 처리 및 왕복(1탕) 자동 매칭 계산
 export async function completeDispatchTrip(dispatch, emp) {
   if (dispatch.status !== 'active') {
-    throw new Error('이미 종료되었거나 만료된 운행입니다.');
+    throw new Error('이미 끝났거나 만료된 운행이에요.');
   }
 
   const nowIso = new Date().toISOString();
 
-  // 1. 해당 편도 운행 종료 처리
   const { error: upErr } = await supabase
     .from('dispatches')
     .update({
@@ -234,13 +223,12 @@ export async function completeDispatchTrip(dispatch, emp) {
     direction: dispatch.direction,
     vehicle_no: dispatch.vehicle_no,
     action_type: 'COMPLETE',
-    before_info: '운행중',
-    after_info: `운행종료 (${formatTime(nowIso)})`,
-    reason: '정상 운행종료',
+    before_info: '운행 중',
+    after_info: `운행 종료 (${formatTime(nowIso)})`,
+    reason: '정상 종료',
     actor_name: emp.name
   });
 
-  // 2. 왕복 연결 확인 (동일 사원 + 동일 노선 + 동일 차량 + 미매칭 완료건 + 반대 방면)
   const oppositeDir = dispatch.direction === '월송 방면' ? '삼산 방면' : '월송 방면';
   const { data: candidates } = await supabase
     .from('dispatches')
@@ -260,7 +248,6 @@ export async function completeDispatchTrip(dispatch, emp) {
   if (candidates && candidates.length > 0) {
     const partner = candidates[0];
 
-    // 중복 집계 방지를 위해 양쪽 편도 운행 모두 is_paired = true 연결
     await supabase
       .from('dispatches')
       .update({ is_paired: true, paired_dispatch_id: partner.id })
@@ -271,7 +258,6 @@ export async function completeDispatchTrip(dispatch, emp) {
       .update({ is_paired: true, paired_dispatch_id: dispatch.id })
       .eq('id', partner.id);
 
-    // 현재 열린 정산기간 조회
     const { data: period } = await supabase
       .from('settlement_periods')
       .select('id')
@@ -291,7 +277,6 @@ export async function completeDispatchTrip(dispatch, emp) {
       inbound_dispatch_id: dispatch.id
     });
 
-    // 사원 누적 탕수 +1 및 현재 근무 세션 탕수 +1 갱신
     await supabase
       .from('employees')
       .update({ monthly_trips: (emp.monthly_trips || 0) + 1 })
@@ -318,7 +303,7 @@ export async function completeDispatchTrip(dispatch, emp) {
       emp.name,
       '운행실적',
       '왕복 1탕 인정',
-      `${dispatch.route_no} (${dispatch.vehicle_no}) 왕복 연결 완료`
+      `${dispatch.route_no} (${dispatch.vehicle_no}호)`
     );
   }
 
