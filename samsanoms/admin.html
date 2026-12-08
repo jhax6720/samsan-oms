@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>관리자 포털 - 삼산여객 운행관리 시스템</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="index.html?home=1" class="brand">
+      <span class="brand-badge">ADMIN</span>
+      <span class="brand-title">삼산여객 관리자 포털</span>
+    </a>
+    <div class="nav-actions">
+      <span class="badge badge-whale" id="admin-badge">인증 확인중</span>
+      <a href="portal.html" class="nav-btn">종사자 포털</a>
+      <a href="bus-info.html" class="nav-btn">버스운행정보</a>
+    </div>
+  </header>
+
+  <main class="container" id="admin-main" style="display: none;">
+    <div class="tabs">
+      <button type="button" class="tab-btn active" data-tab="adm-emp">1. 사원관리</button>
+      <button type="button" class="tab-btn" data-tab="adm-att">2. 근태·운행·시간표 관리</button>
+      <button type="button" class="tab-btn" data-tab="adm-pay">3. 급여정산 및 보너스</button>
+      <button type="button" class="tab-btn" data-tab="adm-daily">4. 일일·월간 운영현황</button>
+      <button type="button" class="tab-btn" data-tab="adm-logs">5. 근무보고서 · 로그 · 백업</button>
+    </div>
+
+    <!-- 1. 사원관리 -->
+    <section id="adm-emp" class="tab-panel active">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">👤 사원 신규 등록 / 정보 수정</h3>
+          <span style="font-size: 12.5px; color: var(--text-sub);">동일 사원번호 입력 시 정보가 수정됩니다.</span>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>사원번호 (4자리)</label>
+            <input type="text" id="f-emp-code" maxlength="4" placeholder="예: 1234" />
+          </div>
+          <div class="form-group">
+            <label>사원명</label>
+            <input type="text" id="f-emp-name" placeholder="실명 또는 성명" />
+          </div>
+          <div class="form-group">
+            <label>가명 (닉네임)</label>
+            <input type="text" id="f-emp-nick" placeholder="표시용 가명" />
+          </div>
+          <div class="form-group">
+            <label>직책</label>
+            <select id="f-emp-pos">
+              <option value="사원">사원 (18,000원)</option>
+              <option value="선임">선임 (21,000원)</option>
+              <option value="주임">주임 (25,000원)</option>
+              <option value="반장">반장 (30,000원)</option>
+              <option value="사장·대표이사">사장·대표이사 (35,000원)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>담당 노선</label>
+            <select id="f-emp-route">
+              <option value="101번">101번</option>
+              <option value="202번">202번</option>
+              <option value="전노선">전노선</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>부서</label>
+            <input type="text" id="f-emp-dept" value="운수부" />
+          </div>
+          <div class="form-group">
+            <label>재직 상태</label>
+            <select id="f-emp-status">
+              <option value="active">재직</option>
+              <option value="probation">수습사원</option>
+              <option value="resigned">퇴사 (기록보존/배차제외)</option>
+            </select>
+          </div>
+          <div class="form-group" style="justify-content: flex-end;">
+            <button type="button" class="btn btn-primary" id="btn-save-emp">사원 저장하기</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">📋 전체 사원 목록 (재직 · 수습 · 퇴사)</h3>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>사번</th>
+                <th>사원명(가명)</th>
+                <th>직책 / 기본급</th>
+                <th>담당노선 / 부서</th>
+                <th>상태</th>
+                <th>월 누적 탕수</th>
+                <th>누적 근무시간</th>
+                <th>관리</th>
+              </tr>
+            </thead>
+            <tbody id="adm-emp-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 근태 · 활성운행 · 기본 배차시간표 관리 -->
+    <section id="adm-att" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">🚨 현재 출근 중 사원 및 강제 퇴근 처리</h3>
+        </div>
+        <div id="adm-working-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">🛠️ 사원 근무시간 / 월 누적 탕수 직접 보정</h3>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>대상 사원번호 (4자리)</label>
+            <input type="text" id="adj-emp-code" maxlength="4" placeholder="사번 4자리" />
+          </div>
+          <div class="form-group">
+            <label>월 누적 탕수 변경값 (선택)</label>
+            <input type="number" id="adj-trips" placeholder="예: 12" />
+          </div>
+          <div class="form-group">
+            <label>누적 근무시간(분) 변경값 (선택)</label>
+            <input type="number" id="adj-minutes" placeholder="예: 360" />
+          </div>
+          <div class="form-group" style="justify-content: flex-end;">
+            <button type="button" class="btn btn-primary" id="btn-apply-adjust">보정 반영</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">🕒 기본 배차시간표 설정 (101번 · 202번)</h3>
+        </div>
+        <div id="adm-timetable-list"></div>
+      </div>
+    </section>
+
+    <!-- 3. 급여정산 및 보너스 관리 -->
+    <section id="adm-pay" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">💳 월별 급여정산 및 보너스 관리</h3>
+            <p id="pay-period-info" style="font-size: 13px; color: var(--text-sub); margin-top: 4px;"></p>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-set-global-bonus">전체 보너스 설정</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-bonus">보너스 초기화</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-payroll">정산 확정 및 새 기간 시작</button>
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom: 16px;">
+          <div class="stat-box">
+            <div class="stat-label">지급 대상자 수 (10탕 이상)</div>
+            <div class="stat-value" id="pay-eligible-count">0명</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">전체 지급 예정액</div>
+            <div class="stat-value" id="pay-total-amount">0원</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">적용 전체 보너스</div>
+            <div class="stat-value" id="pay-global-bonus">0원</div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>사번 / 이름</th>
+                <th>구분 / 직책</th>
+                <th>누적 탕수</th>
+                <th>지급기준(10탕)</th>
+                <th>기본급</th>
+                <th>보너스</th>
+                <th>총 지급액</th>
+                <th>수령 상태</th>
+                <th>관리</th>
+              </tr>
+            </thead>
+            <tbody id="adm-pay-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 일일 · 월간 운영현황 -->
+    <section id="adm-daily" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">📊 일일 운영 현황 집계 (기본 23:50 / 자정 재확인)</h3>
+            <p style="font-size: 13px; color: var(--text-sub); margin-top: 4px;">
+              출근현황 색상 구분: <span class="badge badge-working">출근 중(초록)</span>
+              <span class="badge badge-completed">근무 완료(파랑)</span>
+              <span class="badge badge-off">미근무(회색)</span>
+            </p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-run-daily-agg">지금 일일 집계 실행/갱신</button>
+        </div>
+
+        <div class="grid-4" style="margin-bottom: 16px;">
+          <div class="stat-box">
+            <div class="stat-label">오늘 전체 완료 탕수</div>
+            <div class="stat-value" id="daily-total-trips">0탕</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">101번 / 202번 완료</div>
+            <div class="stat-value" id="daily-route-trips">0 / 0탕</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">출근 중 / 근무 완료</div>
+            <div class="stat-value" id="daily-att-counts">0명 / 0명</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">미근무 인원</div>
+            <div class="stat-value" id="daily-off-count">0명</div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>사번</th>
+                <th>사원명</th>
+                <th>담당노선</th>
+                <th>출근현황</th>
+                <th>오늘 근무시간</th>
+                <th>오늘 완료 탕수</th>
+              </tr>
+            </thead>
+            <tbody id="daily-emp-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 사고·근무보고서, 관리자 전용 로그, 데이터 백업 -->
+    <section id="adm-logs" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">💾 데이터 백업 및 복구</h3>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-export-backup">전체 데이터 JSON 백업 다운로드</button>
+          </div>
+        </div>
+        <p style="font-size: 13px; color: var(--text-sub);">
+          사원정보, 출퇴근, 배차, 왕복탕수, 근무보고서, 급여정산 내역을 JSON 파일로 즉시 백업합니다.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">🚨 사고 및 근무보고 기록 열람</h3>
+        </div>
+        <div id="adm-work-reports"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">🔒 관리자 전용 시스템 변경 로그</h3>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>일시</th>
+                <th>처리자</th>
+                <th>분류</th>
+                <th>작업 내용</th>
+                <th>상세 내역</th>
+              </tr>
+            </thead>
+            <tbody id="adm-audit-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 관리자 인증 모달 -->
+  <div class="modal-backdrop" id="admin-auth-modal">
+    <div class="modal-box">
+      <h3>관리자 포털 인증</h3>
+      <p style="font-size: 13.5px; color: var(--text-sub);">
+        관리자 포털은 이호선, 오겸경 및 지정 어드민 계정만 이용할 수 있습니다.
+      </p>
+      <input type="password" id="admin-pin-input" class="pin-input" maxlength="4" inputmode="numeric" placeholder="••••" />
+      <button type="button" class="btn btn-primary" style="width: 100%;" id="btn-admin-verify">인증하기</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>
