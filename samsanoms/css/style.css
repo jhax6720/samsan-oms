@@ -744,3 +744,49 @@ td {
     font-size: 25px;
   }
 }
+/* 수습사원 교육 스텝 카드 */
+.step-flow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.step-node {
+  flex: 1;
+  background: var(--bg);
+  border-radius: var(--r-md);
+  padding: 14px 16px;
+  text-align: center;
+  border: 1.5px solid transparent;
+}
+
+.step-node.done {
+  background: var(--green-bg);
+  color: var(--green-tx);
+}
+
+.step-node.active {
+  background: var(--whale-soft);
+  border-color: var(--whale);
+  color: var(--whale);
+}
+
+.step-arrow {
+  font-weight: 800;
+  color: var(--text-3);
+}
+
+.route-guide-box {
+  background: var(--bg);
+  border-radius: var(--r-md);
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+.route-stops {
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.7;
+  margin-top: 8px;
+}
