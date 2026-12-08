@@ -6,44 +6,40 @@ import {
   showToast
 } from './supabase-client.js';
 
-function renderRouteTable(trips) {
+document.querySelectorAll('.seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
+
+function renderRouteList(trips) {
   if (!trips || trips.length === 0) {
-    return `<div class="empty-state">현재 운행 중인 차량이 없습니다.</div>`;
+    return `<div class="empty-box">지금 운행 중인 차량이 없어요</div>`;
   }
 
-  return `
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>방면 구분</th>
-            <th>차량번호</th>
-            <th>출발시각</th>
-            <th>담당 사원</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${trips
-            .map((t) => {
-              const dirLabel =
-                t.direction === '월송 방면'
-                  ? '<span class="badge badge-whale">기점 · 월송 방면</span>'
-                  : '<span class="badge badge-completed">종점 · 삼산 방면</span>';
-              const driverName = t.employees?.nickname || t.employees?.name || t.emp_code;
-              return `
-                <tr>
-                  <td>${dirLabel}</td>
-                  <td><strong>${t.vehicle_no}호</strong></td>
-                  <td>${formatTime(t.departure_time)}</td>
-                  <td>${driverName}</td>
-                </tr>
-              `;
-            })
-            .join('')}
-        </tbody>
-      </table>
-    </div>
-  `;
+  return trips
+    .map((t) => {
+      const isWolsong = t.direction === '월송 방면';
+      const dirBadge = isWolsong
+        ? '<span class="badge badge-whale">월송 방면</span>'
+        : '<span class="badge badge-completed">삼산 방면</span>';
+      const driver = t.employees?.nickname || t.employees?.name || t.emp_code;
+
+      return `
+        <div class="list-item">
+          <div style="display:flex; align-items:center; gap:10px;">
+            ${dirBadge}
+            <strong style="font-size:17px;">${t.vehicle_no}호</strong>
+            <span style="font-size:14px; color:var(--text-2);">${driver}</span>
+          </div>
+          <strong style="font-size:16px; color:var(--whale);">${formatTime(t.departure_time)} 출발</strong>
+        </div>
+      `;
+    })
+    .join('');
 }
 
 export async function loadBusInfo(manual = false) {
@@ -58,12 +54,11 @@ export async function loadBusInfo(manual = false) {
   const list101 = (activeTrips || []).filter((t) => t.route_no === '101번');
   const list202 = (activeTrips || []).filter((t) => t.route_no === '202번');
 
-  document.getElementById('count-101').textContent = `운행중 ${list101.length}대`;
-  document.getElementById('count-202').textContent = `운행중 ${list202.length}대`;
-  document.getElementById('list-101').innerHTML = renderRouteTable(list101);
-  document.getElementById('list-202').innerHTML = renderRouteTable(list202);
+  document.getElementById('count-101').textContent = `${list101.length}대`;
+  document.getElementById('count-202').textContent = `${list202.length}대`;
+  document.getElementById('list-101').innerHTML = renderRouteList(list101);
+  document.getElementById('list-202').innerHTML = renderRouteList(list202);
 
-  // 배차 변동·취소·만료 내역 조회
   const { data: logs } = await supabase
     .from('dispatch_logs')
     .select('*')
@@ -72,35 +67,42 @@ export async function loadBusInfo(manual = false) {
     .limit(40);
 
   const typeBadge = {
-    REGISTER: '<span class="badge badge-working">배차등록</span>',
-    CHANGE: '<span class="badge badge-warn">시각변경</span>',
-    CANCEL: '<span class="badge badge-danger">배차취소</span>',
-    EXPIRE: '<span class="badge badge-off">자동만료</span>'
+    REGISTER: '<span class="badge badge-working">등록</span>',
+    CHANGE: '<span class="badge badge-warn">변경</span>',
+    CANCEL: '<span class="badge badge-danger">취소</span>',
+    EXPIRE: '<span class="badge badge-off">만료</span>'
   };
 
-  const logBody = document.getElementById('dispatch-log-body');
+  const logBox = document.getElementById('dispatch-log-list');
   if (!logs || logs.length === 0) {
-    logBody.innerHTML = `<tr><td colspan="7" class="empty-state">기록된 내역이 없습니다.</td></tr>`;
+    logBox.innerHTML = `<div class="empty-box">아직 변동이나 취소 내역이 없어요</div>`;
   } else {
-    logBody.innerHTML = logs
+    logBox.innerHTML = logs
       .map(
         (l) => `
-        <tr>
-          <td>${formatDateTime(l.created_at)}</td>
-          <td>${typeBadge[l.action_type] || l.action_type}</td>
-          <td>${l.route_no || '-'} · ${l.direction || '-'}</td>
-          <td><strong>${l.vehicle_no || '-'}</strong></td>
-          <td>${l.emp_name || '-'}</td>
-          <td>${l.before_info} → <strong>${l.after_info}</strong></td>
-          <td>${l.reason || '-'}</td>
-        </tr>
+        <div class="list-item">
+          <div>
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+              ${typeBadge[l.action_type] || ''}
+              <strong>${l.route_no || '-'} · ${l.direction || '-'} (${l.vehicle_no || '-'}호)</strong>
+            </div>
+            <div style="font-size:13.5px; color:var(--text-2);">
+              ${l.before_info} → <strong>${l.after_info}</strong>
+            </div>
+            ${l.reason ? `<div style="font-size:13px; color:var(--text-3); margin-top:2px;">사유: ${l.reason}</div>` : ''}
+          </div>
+          <div style="text-align:right; font-size:12.5px; color:var(--text-3);">
+            <div>${l.emp_name || '-'}</div>
+            <div>${formatDateTime(l.created_at)}</div>
+          </div>
+        </div>
       `
       )
       .join('');
   }
 
-  document.getElementById('last-updated').textContent = `갱신 시각: ${formatTime(new Date().toISOString())}`;
-  if (manual) showToast('실시간 버스운행정보가 갱신되었습니다.');
+  document.getElementById('last-updated').textContent = `${formatTime(new Date().toISOString())} 기준`;
+  if (manual) showToast('운행정보를 새로 불러왔어요.');
 }
 
 document.getElementById('btn-refresh').addEventListener('click', () => loadBusInfo(true));
