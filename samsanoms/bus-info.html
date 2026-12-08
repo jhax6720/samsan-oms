@@ -9,8 +9,7 @@
 <body>
   <header class="topbar">
     <a href="index.html?home=1" class="brand">
-      <span class="brand-dot"></span>
-      <span class="brand-title">버스운행정보</span>
+      <img src="logo.png" alt="삼산여객" class="brand-logo" />
     </a>
     <div class="nav-actions">
       <a href="index.html?home=1" class="nav-chip">처음으로</a>
@@ -20,7 +19,10 @@
 
   <main class="container fade-up">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-      <h1 style="font-size:24px; font-weight:800; letter-spacing:-0.6px;">지금 운행 중인 버스예요</h1>
+      <div>
+        <h1 style="font-size:24px; font-weight:800; letter-spacing:-0.6px;">지금 운행 중인 버스예요</h1>
+        <div style="font-size:13px; color:var(--text-3); margin-top:2px;" id="last-updated">-</div>
+      </div>
       <button type="button" class="btn btn-soft btn-sm" id="btn-refresh">새로고침</button>
     </div>
 
@@ -36,7 +38,7 @@
             <span class="section-title">101번</span>
             <span class="badge badge-working" id="count-101">0대</span>
           </div>
-          <span style="font-size:12.5px; color:var(--text-3);" id="last-updated">-</span>
+          <span class="headway-pill" id="headway-101">실시간 배차간격 -</span>
         </div>
         <div id="list-101"></div>
       </div>
@@ -47,6 +49,7 @@
             <span class="section-title">202번</span>
             <span class="badge badge-working" id="count-202">0대</span>
           </div>
+          <span class="headway-pill" id="headway-202">실시간 배차간격 -</span>
         </div>
         <div id="list-202"></div>
       </div>
