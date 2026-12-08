@@ -9,162 +9,252 @@
 <body>
   <header class="topbar">
     <a href="index.html?home=1" class="brand">
-      <span class="brand-badge">SAMSAN</span>
+      <span class="brand-dot"></span>
       <span class="brand-title">삼산여객 종사자 포털</span>
     </a>
     <div class="nav-actions">
-      <a href="bus-info.html" class="nav-btn">버스운행정보</a>
-      <a href="admin.html" class="nav-btn highlight" id="btn-admin-link" style="display: none;">관리자 포털</a>
-      <button type="button" class="nav-btn" id="btn-reset-device">기기 등록 해제</button>
+      <a href="bus-info.html" class="nav-chip">운행정보</a>
+      <a href="admin.html" class="nav-chip primary" id="btn-admin-link" style="display: none;">관리자</a>
+      <button type="button" class="nav-chip" id="btn-reset-device">기기 해제</button>
     </div>
   </header>
 
   <main class="container">
-    <!-- 사원 프로필 및 출퇴근 상태 요약 -->
-    <div class="card">
-      <div class="card-header">
+    <!-- 홈 허브 화면 -->
+    <div id="view-hub" class="fade-up">
+      <!-- 상단 내 상태 요약 -->
+      <div class="card">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <h1 style="font-size:22px; font-weight:800; letter-spacing:-0.5px;" id="emp-greeting">불러오는 중...</h1>
+              <span id="emp-status-badge" class="badge badge-off">미근무</span>
+              <span id="emp-probation-badge" class="badge badge-warn" style="display:none;">수습</span>
+            </div>
+            <div id="emp-meta" style="font-size:13.5px; color:var(--text-3); margin-top:4px; font-weight:600;"></div>
+          </div>
+        </div>
+
+        <div class="stat-row">
+          <div class="stat-pill">
+            <div class="label">오늘 근무</div>
+            <div class="val" id="stat-today-time">0분</div>
+          </div>
+          <div class="stat-pill">
+            <div class="label">이번 달 탕수</div>
+            <div class="val" id="stat-month-trips">0탕</div>
+          </div>
+          <div class="stat-pill">
+            <div class="label">급여 기준</div>
+            <div class="val" id="stat-pay-eligible">-</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 30분 근무 확인 배너 (해당 시에만 표시) -->
+      <div class="banner-card" id="banner-30m" style="display:none;">
         <div>
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <h2 class="card-title" id="emp-header-name">로딩 중...</h2>
-            <span id="emp-status-badge" class="badge badge-off">미근무</span>
-            <span id="emp-probation-badge" class="badge badge-warn" style="display: none;">수습사원</span>
+          <strong style="font-size:15px; color:var(--whale);">출근한 지 30분이 지났어요</strong>
+          <div style="font-size:13.5px; color:var(--text-2);">계속 근무 중이신가요?</div>
+        </div>
+        <button type="button" class="btn btn-whale btn-sm" id="btn-check-30m">네, 근무 중이에요</button>
+      </div>
+
+      <!-- 현재 운행중인 차량 바로 제어 배너 (운행중일 때만 표시) -->
+      <div id="live-trip-banner"></div>
+
+      <!-- 핵심 기능 선택 버튼 허브 -->
+      <h2 style="font-size:18px; font-weight:800; margin: 22px 0 12px 4px; letter-spacing:-0.4px;">
+        무엇을 하실 건가요?
+      </h2>
+
+      <div class="hub-grid">
+        <button type="button" class="action-card whale-fill" id="hub-btn-attendance">
+          <div class="action-left">
+            <div class="action-emoji" id="hub-att-emoji">☀️</div>
+            <div>
+              <div class="action-label" id="hub-att-label">출근할게요</div>
+              <div class="action-sub" id="hub-att-sub">근무 시작</div>
+            </div>
           </div>
-          <p id="emp-header-meta" style="font-size: 13px; color: var(--text-sub); margin-top: 4px;"></p>
-        </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-success" id="btn-clock-in">출근하기</button>
-          <button type="button" class="btn btn-secondary" id="btn-check-30m" style="display: none;">30분 근무확인</button>
-          <button type="button" class="btn btn-danger" id="btn-clock-out">퇴근하기</button>
-        </div>
-      </div>
+          <span>→</span>
+        </button>
 
-      <div class="grid-4">
-        <div class="stat-box">
-          <div class="stat-label">오늘 근무시간</div>
-          <div class="stat-value" id="stat-today-time">0분</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">오늘 완료 탕수</div>
-          <div class="stat-value" id="stat-today-trips">0탕</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">이번 정산 누적 탕수</div>
-          <div class="stat-value" id="stat-month-trips">0탕</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">급여 지급 기준 (10탕 이상)</div>
-          <div class="stat-value" id="stat-pay-eligible">-</div>
-        </div>
+        <button type="button" class="action-card" id="hub-btn-dispatch">
+          <div class="action-left">
+            <div class="action-emoji">🚌</div>
+            <div>
+              <div class="action-label">배차 등록할게요</div>
+              <div class="action-sub">101번 · 202번</div>
+            </div>
+          </div>
+          <span style="color:var(--text-3);">→</span>
+        </button>
+
+        <button type="button" class="action-card" id="hub-btn-trips">
+          <div class="action-left">
+            <div class="action-emoji">🔄</div>
+            <div>
+              <div class="action-label">오늘 운행 볼게요</div>
+              <div class="action-sub" id="hub-trips-sub">운행종료 · 탕수</div>
+            </div>
+          </div>
+          <span style="color:var(--text-3);">→</span>
+        </button>
+
+        <button type="button" class="action-card" id="hub-btn-reports">
+          <div class="action-left">
+            <div class="action-emoji">📝</div>
+            <div>
+              <div class="action-label">근무보고서 쓸게요</div>
+              <div class="action-sub" id="hub-reports-sub">사고 · 특이사항</div>
+            </div>
+          </div>
+          <span style="color:var(--text-3);">→</span>
+        </button>
+
+        <button type="button" class="action-card" id="hub-btn-payroll">
+          <div class="action-left">
+            <div class="action-emoji">💳</div>
+            <div>
+              <div class="action-label">내 기록 · 급여 볼게요</div>
+              <div class="action-sub">출퇴근 · 예상 급여</div>
+            </div>
+          </div>
+          <span style="color:var(--text-3);">→</span>
+        </button>
+
+        <a href="bus-info.html" class="action-card">
+          <div class="action-left">
+            <div class="action-emoji">🗺️</div>
+            <div>
+              <div class="action-label">버스운행정보 볼게요</div>
+              <div class="action-sub">실시간 현황</div>
+            </div>
+          </div>
+          <span style="color:var(--text-3);">→</span>
+        </a>
       </div>
     </div>
 
-    <!-- 포털 내 탭 메뉴 -->
-    <div class="tabs">
-      <button type="button" class="tab-btn active" data-tab="tab-dispatch">배차 등록 및 운행종료</button>
-      <button type="button" class="tab-btn" data-tab="tab-reports">근무기록 및 사고·특이사항 보고</button>
-      <button type="button" class="tab-btn" data-tab="tab-attendance">내 출퇴근 · 탕수 · 급여현황</button>
-    </div>
-
-    <!-- 탭 1: 배차 등록 및 운행종료 -->
-    <section id="tab-dispatch" class="tab-panel active">
+    <!-- 서브뷰 1: 배차 등록 -->
+    <section id="view-dispatch" class="fade-up" style="display:none;">
+      <button type="button" class="back-btn" data-back>← 돌아갈게요</button>
       <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">🚍 신규 배차 등록</h3>
-          <span style="font-size: 12.5px; color: var(--text-sub);">기본 배차시간표 기준 가장 가까운 가용 시각이 자동 배정됩니다.</span>
-        </div>
-        <div class="form-grid">
-          <div class="form-group">
-            <label>노선 선택 (102번 폐지)</label>
-            <select id="disp-route">
-              <option value="101번">101번 (매시 00·15·30·45분)</option>
-              <option value="202번">202번 (매시 05·15·25·35·45·55분)</option>
-            </select>
+        <h2 class="section-title" style="margin-bottom:20px;">어느 노선으로 배차할까요?</h2>
+        <div class="form-stack">
+          <div class="field">
+            <label>노선</label>
+            <div class="chip-group" id="route-chips">
+              <button type="button" class="choice-chip selected" data-val="101번">101번</button>
+              <button type="button" class="choice-chip" data-val="202번">202번</button>
+            </div>
           </div>
-          <div class="form-group">
+
+          <div class="field">
             <label>운행 방면</label>
-            <select id="disp-direction">
-              <option value="월송 방면">월송 방면 (기점방향)</option>
-              <option value="삼산 방면">삼산 방면 (종점방향)</option>
-            </select>
+            <div class="chip-group" id="dir-chips">
+              <button type="button" class="choice-chip selected" data-val="월송 방면">월송 방면</button>
+              <button type="button" class="choice-chip" data-val="삼산 방면">삼산 방면</button>
+            </div>
           </div>
-          <div class="form-group">
-            <label>차량번호 (4자리)</label>
-            <input type="text" id="disp-vehicle" maxlength="10" placeholder="예: 1024" />
+
+          <div class="field">
+            <label>차량번호 4자리</label>
+            <input type="text" id="disp-vehicle" maxlength="10" inputmode="numeric" placeholder="예: 1024" />
           </div>
-          <div class="form-group" style="justify-content: flex-end;">
-            <button type="button" class="btn btn-primary" id="btn-register-dispatch">배차 등록하기</button>
-          </div>
+
+          <button type="button" class="btn btn-whale btn-full" id="btn-register-dispatch" style="margin-top:6px;">
+            이대로 배차 등록할게요
+          </button>
         </div>
       </div>
+    </section>
 
+    <!-- 서브뷰 2: 오늘 운행 & 왕복 현황 -->
+    <section id="view-trips" class="fade-up" style="display:none;">
+      <button type="button" class="back-btn" data-back>← 돌아갈게요</button>
       <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">⏱️ 내 활성 운행 목록 (운행종료 / 변경 / 취소)</h3>
+        <div class="card-head">
+          <h2 class="section-title">진행 중인 운행</h2>
         </div>
         <div id="my-active-dispatches"></div>
       </div>
 
       <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">🔄 오늘 편도 운행 및 왕복(탕수) 연결 현황</h3>
+        <div class="card-head">
+          <h2 class="section-title">오늘 운행 · 탕수 기록</h2>
         </div>
         <div id="my-today-dispatches"></div>
       </div>
     </section>
 
-    <!-- 탭 2: 근무기록 및 사고·특이사항 보고 -->
-    <section id="tab-reports" class="tab-panel">
+    <!-- 서브뷰 3: 근무보고서 -->
+    <section id="view-reports" class="fade-up" style="display:none;">
+      <button type="button" class="back-btn" data-back>← 돌아갈게요</button>
       <div class="card">
-        <div class="card-header">
-          <h3 class="card-title">📝 근무기록 및 사고·특이사항 작성</h3>
-          <span style="font-size: 12.5px; color: var(--danger-text);">※ 보고서 등록 완료 후에는 수정할 수 없습니다.</span>
+        <div class="card-head">
+          <h2 class="section-title">근무보고서</h2>
         </div>
         <div id="work-report-list"></div>
       </div>
     </section>
 
-    <!-- 탭 3: 출퇴근 · 탕수 · 급여현황 -->
-    <section id="tab-attendance" class="tab-panel">
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">📅 내 출퇴근 세션 기록</h3>
-          </div>
-          <div id="my-session-history"></div>
+    <!-- 서브뷰 4: 내 기록 · 급여 -->
+    <section id="view-payroll" class="fade-up" style="display:none;">
+      <button type="button" class="back-btn" data-back>← 돌아갈게요</button>
+      <div class="card">
+        <div class="card-head">
+          <h2 class="section-title">이번 정산 예상 급여</h2>
         </div>
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">💰 이번 정산기간 예상 급여</h3>
-          </div>
-          <div id="my-payroll-summary"></div>
+        <div id="my-payroll-summary"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="section-title">최근 출퇴근 기록</h2>
         </div>
+        <div id="my-session-history"></div>
       </div>
     </section>
   </main>
 
+  <!-- 공통 확인 모달 -->
+  <div class="modal-backdrop" id="confirm-modal">
+    <div class="modal-box">
+      <h3 id="confirm-title">확인해 주세요</h3>
+      <p class="modal-desc" id="confirm-desc"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gray" style="flex:1;" id="confirm-cancel">아니요</button>
+        <button type="button" class="btn btn-whale" style="flex:2;" id="confirm-ok">네, 진행할게요</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 배차 변경/취소 모달 -->
   <div class="modal-backdrop" id="disp-edit-modal">
     <div class="modal-box">
-      <h3 id="disp-edit-title">배차 변경 / 취소</h3>
+      <h3>배차를 어떻게 바꿀까요?</h3>
       <input type="hidden" id="edit-disp-id" />
-      <div class="form-group" style="margin-top: 12px;">
-        <label>처리 구분</label>
-        <select id="edit-disp-mode">
-          <option value="CHANGE">출발시각 변경</option>
-          <option value="CANCEL">배차 취소</option>
-        </select>
+      <div class="form-stack" style="margin-top:16px;">
+        <div class="chip-group" id="edit-mode-chips">
+          <button type="button" class="choice-chip selected" data-mode="CHANGE">시각 변경</button>
+          <button type="button" class="choice-chip" data-mode="CANCEL">배차 취소</button>
+        </div>
+
+        <div class="field" id="edit-time-group">
+          <label>바꿀 출발시각</label>
+          <input type="time" id="edit-disp-time" />
+        </div>
+
+        <div class="field">
+          <label>사유</label>
+          <input type="text" id="edit-disp-reason" placeholder="사유를 입력해 주세요" />
+        </div>
       </div>
-      <div class="form-group" id="edit-time-group" style="margin-top: 12px;">
-        <label>변경할 출발시각 (HH:MM)</label>
-        <input type="time" id="edit-disp-time" />
-      </div>
-      <div class="form-group" style="margin-top: 12px;">
-        <label>변경 / 취소 사유 (필수)</label>
-        <input type="text" id="edit-disp-reason" placeholder="예: 차량 점검으로 인한 배차 시각 조정" />
-      </div>
-      <div style="display: flex; gap: 8px; margin-top: 18px;">
-        <button type="button" class="btn btn-secondary" style="flex: 1;" id="btn-close-disp-modal">닫기</button>
-        <button type="button" class="btn btn-primary" style="flex: 2;" id="btn-save-disp-edit">반영하기</button>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gray" style="flex:1;" id="btn-close-disp-modal">닫기</button>
+        <button type="button" class="btn btn-whale" style="flex:2;" id="btn-save-disp-edit">반영할게요</button>
       </div>
     </div>
   </div>
