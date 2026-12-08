@@ -1,9 +1,12 @@
 import {
   supabase,
   ADMIN_CODES,
-  POSITION_SALARIES,
   ROUTE_GUIDE,
   isProbationEmployee,
+  getAvatarUrl,
+  avatarImgTag,
+  calculatePay,
+  resizeImageFile,
   getKSTDateString,
   formatTime,
   formatMinutes,
@@ -90,7 +93,7 @@ function askConfirm({ title, desc = '', okText = '네, 할게요', danger = fals
 }
 
 function openView(viewId) {
-  ['view-hub', 'view-dispatch', 'view-training', 'view-trips', 'view-reports', 'view-payroll'].forEach((id) => {
+  ['view-hub', 'view-ranking', 'view-dispatch', 'view-training', 'view-trips', 'view-reports', 'view-payroll'].forEach((id) => {
     document.getElementById(id).style.display = id === viewId ? 'block' : 'none';
   });
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -98,6 +101,31 @@ function openView(viewId) {
 
 document.querySelectorAll('[data-back]').forEach((btn) => {
   btn.addEventListener('click', () => openView('view-hub'));
+});
+
+// 프로필 사진 업로드
+const fileInput = document.getElementById('profile-file-input');
+document.getElementById('btn-change-avatar').addEventListener('click', () => fileInput.click());
+document.getElementById('btn-change-avatar-rank').addEventListener('click', () => fileInput.click());
+
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  try {
+    const resized = await resizeImageFile(file, 240);
+    const { error } = await supabase
+      .from('employees')
+      .update({ profile_image: resized, updated_at: new Date().toISOString() })
+      .eq('emp_code', empCode);
+
+    if (error) throw error;
+    showToast('프로필 사진을 바꿨어요.');
+    await refreshPortal();
+  } catch (err) {
+    showToast('사진을 올리지 못했어요.');
+  } finally {
+    fileInput.value = '';
+  }
 });
 
 document.getElementById('btn-reset-device').addEventListener('click', async () => {
@@ -147,11 +175,11 @@ document.getElementById('hub-btn-dispatch').addEventListener('click', () => {
   setTimeout(() => document.getElementById('disp-vehicle').focus(), 80);
 });
 
+document.getElementById('hub-btn-ranking').addEventListener('click', () => openView('view-ranking'));
 document.getElementById('hub-btn-training').addEventListener('click', () => {
   if (!isProbationEmployee(currentEmp)) return;
   openView('view-training');
 });
-
 document.getElementById('hub-btn-trips').addEventListener('click', () => openView('view-trips'));
 document.getElementById('hub-btn-reports').addEventListener('click', () => openView('view-reports'));
 document.getElementById('hub-btn-payroll').addEventListener('click', () => openView('view-payroll'));
@@ -263,6 +291,10 @@ async function refreshPortal() {
   }
   currentEmp = emp;
 
+  const avatarEl = document.getElementById('emp-avatar');
+  delete avatarEl.dataset.fb;
+  avatarEl.src = getAvatarUrl(emp);
+
   document.getElementById('emp-random-prefix').textContent = pickedPrefix;
   document.getElementById('emp-greeting').textContent = `${emp.name}님 안녕하세요!`;
   document.getElementById('emp-meta').textContent = `${emp.emp_code} · ${emp.position} · ${emp.assigned_route}`;
@@ -338,14 +370,33 @@ async function refreshPortal() {
     todayTrips += s.session_trips || 0;
   });
 
+  // 현재 열린 정산기간 내 본인 레코드(예외 정상지급 여부 확인)
+  const { data: openPeriod } = await supabase
+    .from('settlement_periods')
+    .select('*')
+    .eq('status', 'open')
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let myPayRec = null;
+  if (openPeriod) {
+    const { data: rec } = await supabase
+      .from('payroll_records')
+      .select('*')
+      .eq('period_id', openPeriod.id)
+      .eq('emp_code', empCode)
+      .maybeSingle();
+    myPayRec = rec;
+  }
+
+  const payInfo = calculatePay(emp, emp.monthly_trips || 0, myPayRec?.is_exception_full_pay);
+
   document.getElementById('stat-today-time').textContent = formatMinutes(todayWorkMins);
   document.getElementById('stat-month-trips').textContent = `${emp.monthly_trips || 0}탕`;
-
-  const left = Math.max(0, 10 - (emp.monthly_trips || 0));
-  document.getElementById('stat-pay-eligible').innerHTML =
-    left === 0
-      ? '<span style="color:var(--green-tx);">충족</span>'
-      : `<span style="color:var(--whale);">${left}탕 남음</span>`;
+  document.getElementById('stat-pay-eligible').innerHTML = payInfo.isNormal
+    ? '<span style="color:var(--green-tx);">100%</span>'
+    : `<span style="color:var(--whale);">${payInfo.payRate}%</span>`;
 
   document.getElementById('hub-trips-sub').textContent = `오늘 ${todayTrips}탕 완료`;
 
@@ -358,7 +409,92 @@ async function refreshPortal() {
 
   todayDispatches = disps || [];
   renderDispatches();
-  await renderReportsAndHistory();
+  await renderRanking();
+  await renderReportsAndHistory(openPeriod, myPayRec);
+}
+
+// 랭킹 및 나의 근무 현황 렌더링
+async function renderRanking() {
+  const { data: emps } = await supabase
+    .from('employees')
+    .select('emp_code, name, nickname, position, monthly_trips, total_work_minutes, profile_image')
+    .neq('status', 'resigned');
+
+  const list = (emps || []).sort((a, b) => {
+    const diff = (b.monthly_trips || 0) - (a.monthly_trips || 0);
+    if (diff !== 0) return diff;
+    return (b.total_work_minutes || 0) - (a.total_work_minutes || 0);
+  });
+
+  // 동점자 공동 석차 계산
+  let prevTrips = null;
+  let currentRank = 0;
+  const ranked = list.map((e, idx) => {
+    const trips = e.monthly_trips || 0;
+    if (trips !== prevTrips) {
+      currentRank = idx + 1;
+      prevTrips = trips;
+    }
+    return { ...e, rank: currentRank, trips };
+  });
+
+  const totalCount = ranked.length;
+  const avgTrips =
+    totalCount > 0
+      ? (ranked.reduce((acc, r) => acc + r.trips, 0) / totalCount).toFixed(1)
+      : '0.0';
+
+  const me = ranked.find((r) => r.emp_code === empCode) || {
+    ...currentEmp,
+    rank: totalCount,
+    trips: currentEmp?.monthly_trips || 0
+  };
+
+  document.getElementById('hub-rank-sub').textContent = `현재 ${me.rank}등 · ${me.trips}탕`;
+
+  const medal = { 1: '🥇', 2: '🥈', 3: '🥉' };
+  const top3 = ranked.slice(0, 3);
+
+  const renderRow = (item, forceMe = false) => {
+    const isMe = item.emp_code === empCode;
+    const cls = forceMe || isMe ? 'is-me' : item.rank === 1 ? 'top-1' : '';
+    const displayName = item.nickname || item.name;
+    return `
+      <div class="rank-row ${cls}">
+        <div class="rank-left">
+          <div class="rank-num">${medal[item.rank] || `${item.rank}등`}</div>
+          ${avatarImgTag(item)}
+          <div style="min-width:0;">
+            <div class="rank-name">${displayName}${isMe ? ' (나)' : ''}</div>
+            <div class="rank-sub">${item.position}</div>
+          </div>
+        </div>
+        <div class="rank-trips">${item.trips}탕</div>
+      </div>
+    `;
+  };
+
+  document.getElementById('ranking-board').innerHTML = `
+    ${top3.map((item) => renderRow(item, false)).join('')}
+    <hr class="rank-divider" />
+    <div style="font-size:13px; font-weight:700; color:var(--text-3); margin-bottom:8px;">나의 등수</div>
+    ${renderRow(me, true)}
+  `;
+
+  document.getElementById('ranking-side-stats').innerHTML = `
+    <div class="stat-side-box">
+      <span class="label">평균 운행횟수</span>
+      <span class="val">${avgTrips}탕</span>
+    </div>
+    <div class="stat-side-box">
+      <span class="label">나의 운행횟수</span>
+      <span class="val">${me.trips}탕</span>
+    </div>
+    <div class="stat-side-box">
+      <span class="label">나의 석차</span>
+      <span class="val">${me.rank}등 / ${totalCount}명</span>
+    </div>
+  `;
 }
 
 async function renderTrainingInfo() {
@@ -573,7 +709,7 @@ function renderDispatches() {
   }
 }
 
-async function renderReportsAndHistory() {
+async function renderReportsAndHistory(openPeriod, myPayRec) {
   const { data: reports } = await supabase
     .from('work_reports')
     .select('*')
@@ -679,21 +815,37 @@ async function renderReportsAndHistory() {
     });
   }
 
-  const basePay = POSITION_SALARIES[currentEmp.position] ?? currentEmp.base_salary ?? 20000;
   const trips = currentEmp.monthly_trips || 0;
-  const isEligible = trips >= 10;
+  const isException = Boolean(myPayRec?.is_exception_full_pay);
+  const { fullBase, payRate, basePay, isNormal } = calculatePay(currentEmp, trips, isException);
+  const bonus = (myPayRec?.individual_bonus || 0) + (isNormal ? openPeriod?.global_bonus || 0 : 0);
+  const totalPay = basePay + bonus;
 
   document.getElementById('my-payroll-summary').innerHTML = `
-    <div class="list-item"><span style="color:var(--text-2);">현재 직급</span><strong>${currentEmp.position}</strong></div>
-    <div class="list-item"><span style="color:var(--text-2);">직책 기본 급여</span><strong>${basePay.toLocaleString()}원</strong></div>
-    <div class="list-item"><span style="color:var(--text-2);">이번 정산 완료 탕수</span><strong>${trips}탕</strong></div>
+    <div class="list-item"><span style="color:var(--text-2);">현재 직급</span><strong>${currentEmp.position} (${fullBase.toLocaleString()}원)</strong></div>
+    <div class="list-item"><span style="color:var(--text-2);">이번 정산 완료 탕수</span><strong>${trips}탕 (최소 10탕)</strong></div>
     <div class="list-item">
-      <span style="color:var(--text-2);">지급 기준 (10탕 이상)</span>
-      ${isEligible ? '<span class="badge badge-working">충족</span>' : '<span class="badge badge-off">미달</span>'}
+      <span style="color:var(--text-2);">적용 지급률</span>
+      ${
+        isException
+          ? '<span class="badge badge-whale">예외 정상지급 (100%)</span>'
+          : isNormal
+          ? '<span class="badge badge-working">정상 지급 (100%)</span>'
+          : `<span class="badge badge-warn">미달 ${payRate}% 지급</span>`
+      }
     </div>
+    ${
+      (currentEmp.abnormal_pay_months || 0) > 0
+        ? `<div class="list-item">
+            <span style="color:var(--text-2);">비정상 월급 누적</span>
+            <span class="badge ${currentEmp.abnormal_pay_months >= 2 ? 'badge-danger' : 'badge-warn'}">${currentEmp.abnormal_pay_months}개월</span>
+          </div>`
+        : ''
+    }
+    <div class="list-item"><span style="color:var(--text-2);">추가수당 · 보너스</span><strong>${bonus.toLocaleString()}원</strong></div>
     <div class="list-item">
       <span style="font-weight:700;">예상 지급액</span>
-      <strong style="font-size:20px; color:var(--whale);">${(isEligible ? basePay : 0).toLocaleString()}원</strong>
+      <strong style="font-size:20px; color:var(--whale);">${totalPay.toLocaleString()}원</strong>
     </div>
   `;
 
