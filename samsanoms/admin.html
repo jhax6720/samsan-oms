@@ -22,13 +22,13 @@
   <main class="container wide fade-up" id="admin-main" style="display: none;">
     <div class="seg-tabs">
       <button type="button" class="seg-btn active" data-tab="adm-emp">사원관리</button>
+      <button type="button" class="seg-btn" data-tab="adm-edu">교육관리</button>
       <button type="button" class="seg-btn" data-tab="adm-att">근태 · 시간표</button>
       <button type="button" class="seg-btn" data-tab="adm-pay">급여정산</button>
       <button type="button" class="seg-btn" data-tab="adm-daily">일일 현황</button>
       <button type="button" class="seg-btn" data-tab="adm-logs">보고서 · 로그 · 백업</button>
     </div>
 
-    <!-- 1. 사원관리 -->
     <section id="adm-emp" class="tab-panel active">
       <div class="card">
         <div class="card-head">
@@ -41,11 +41,12 @@
           <div class="field">
             <label>직책</label>
             <select id="f-emp-pos">
-              <option value="사원">사원 (18,000원)</option>
-              <option value="선임">선임 (21,000원)</option>
-              <option value="주임">주임 (25,000원)</option>
-              <option value="반장">반장 (30,000원)</option>
-              <option value="사장·대표이사">사장·대표이사 (35,000원)</option>
+              <option value="수습사원" selected>수습사원 (20,000원)</option>
+              <option value="사원">사원 (25,000원)</option>
+              <option value="선임">선임 (30,000원)</option>
+              <option value="주임">주임 (40,000원)</option>
+              <option value="반장">반장 (50,000원)</option>
+              <option value="사장·대표이사">사장·대표이사 (55,000원)</option>
             </select>
           </div>
           <div class="field">
@@ -60,8 +61,8 @@
           <div class="field">
             <label>상태</label>
             <select id="f-emp-status">
+              <option value="probation" selected>수습</option>
               <option value="active">재직</option>
-              <option value="probation">수습</option>
               <option value="resigned">퇴사</option>
             </select>
           </div>
@@ -84,7 +85,16 @@
       </div>
     </section>
 
-    <!-- 2. 근태 · 시간표 -->
+    <section id="adm-edu" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="section-title">수습사원 교육관리</h2>
+          <span class="badge badge-whale">노선교육 → 운행실습</span>
+        </div>
+        <div id="adm-edu-list"></div>
+      </div>
+    </section>
+
     <section id="adm-att" class="tab-panel">
       <div class="card">
         <div class="card-head"><h2 class="section-title">출근 중 사원</h2></div>
@@ -109,7 +119,6 @@
       </div>
     </section>
 
-    <!-- 3. 급여정산 -->
     <section id="adm-pay" class="tab-panel">
       <div class="card">
         <div class="card-head">
@@ -141,7 +150,6 @@
       </div>
     </section>
 
-    <!-- 4. 일일 현황 -->
     <section id="adm-daily" class="tab-panel">
       <div class="card">
         <div class="card-head">
@@ -167,7 +175,6 @@
       </div>
     </section>
 
-    <!-- 5. 보고서 · 로그 · 백업 -->
     <section id="adm-logs" class="tab-panel">
       <div class="card">
         <div class="card-head">
@@ -195,7 +202,6 @@
     </section>
   </main>
 
-  <!-- 관리자 인증 모달 -->
   <div class="modal-backdrop" id="admin-auth-modal">
     <div class="modal-box">
       <h3>관리자 번호를 알려주세요</h3>
