@@ -2,8 +2,8 @@ import {
   supabase,
   ADMIN_CODES,
   POSITION_SALARIES,
+  isProbationEmployee,
   getKSTDateString,
-  formatTime,
   formatDateTime,
   formatMinutes,
   runAutoMaintenance,
@@ -20,6 +20,15 @@ document.querySelectorAll('.seg-btn').forEach((btn) => {
     btn.classList.add('active');
     document.getElementById(btn.dataset.tab).classList.add('active');
   });
+});
+
+document.getElementById('f-emp-pos').addEventListener('change', (e) => {
+  const statusEl = document.getElementById('f-emp-status');
+  if (e.target.value === '수습사원') {
+    statusEl.value = 'probation';
+  } else if (statusEl.value === 'probation') {
+    statusEl.value = 'active';
+  }
 });
 
 async function verifyAdminAccess(code) {
@@ -65,6 +74,7 @@ async function loadAllAdminData() {
   await runAutoMaintenance();
   await Promise.all([
     loadEmployees(),
+    loadTrainings(),
     loadWorkingAndTimetables(),
     loadPayroll(),
     loadDailySummary(),
@@ -145,7 +155,7 @@ document.getElementById('btn-save-emp').addEventListener('click', async () => {
   const assigned_route = document.getElementById('f-emp-route').value;
   const department = document.getElementById('f-emp-dept').value.trim() || '운수부';
   const status = document.getElementById('f-emp-status').value;
-  const base_salary = POSITION_SALARIES[position] || 18000;
+  const base_salary = POSITION_SALARIES[position] ?? 20000;
 
   if (!/^\d{4}$/.test(emp_code) || !name) {
     showToast('사원번호 4자리와 이름을 입력해 주세요.');
@@ -170,10 +180,165 @@ document.getElementById('btn-save-emp').addEventListener('click', async () => {
     return;
   }
 
-  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '사원관리', '사원 저장', `${name}(${emp_code})`);
+  if (position === '수습사원' || status === 'probation') {
+    await supabase.from('employee_trainings').upsert({ emp_code }, { onConflict: 'emp_code', ignoreDuplicates: true });
+  }
+
+  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '사원관리', '사원 저장', `${name}(${emp_code}) / ${position}`);
   showToast(`${name}님 정보를 저장했어요.`);
   await loadAllAdminData();
 });
+
+async function loadTrainings() {
+  const [{ data: emps }, { data: trainings }] = await Promise.all([
+    supabase.from('employees').select('*').neq('status', 'resigned').order('emp_code'),
+    supabase.from('employee_trainings').select('*')
+  ]);
+
+  const trainees = (emps || []).filter((e) => isProbationEmployee(e));
+  const eduMap = new Map((trainings || []).map((t) => [t.emp_code, t]));
+  const box = document.getElementById('adm-edu-list');
+
+  if (trainees.length === 0) {
+    box.innerHTML = `<div class="empty-box">현재 교육 대상 수습사원이 없어요</div>`;
+    return;
+  }
+
+  box.innerHTML = trainees
+    .map((e) => {
+      const tr = eduMap.get(e.emp_code) || {
+        route_edu_status: 'pending',
+        route_edu_date: '',
+        route_edu_instructor: '',
+        route_edu_note: '',
+        practice_status: 'pending',
+        practice_date: '',
+        practice_instructor: '',
+        practice_note: ''
+      };
+      const allDone = tr.route_edu_status === 'completed' && tr.practice_status === 'completed';
+
+      return `
+        <div style="border:1.5px solid var(--line); border-radius:18px; padding:20px; margin-bottom:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:16px;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <strong style="font-size:17px;">${e.name} (${e.emp_code})</strong>
+              <span class="badge badge-warn">수습사원</span>
+              <span style="font-size:13.5px; color:var(--text-3);">${e.assigned_route}</span>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-whale btn-sm" data-save-edu="${e.emp_code}">교육정보 저장</button>
+              <button type="button" class="btn ${allDone ? 'btn-soft' : 'btn-gray'} btn-sm" data-promote-emp="${e.emp_code}">
+                사원 승급할게요
+              </button>
+            </div>
+          </div>
+
+          <div class="form-grid" style="margin-bottom:14px;">
+            <div class="field">
+              <label>1단계 · 노선교육 상태</label>
+              <select id="edu-r-st-${e.emp_code}">
+                <option value="pending" ${tr.route_edu_status === 'pending' ? 'selected' : ''}>대기</option>
+                <option value="in_progress" ${tr.route_edu_status === 'in_progress' ? 'selected' : ''}>진행 중</option>
+                <option value="completed" ${tr.route_edu_status === 'completed' ? 'selected' : ''}>이수 완료</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>노선교육 일정</label>
+              <input type="text" id="edu-r-dt-${e.emp_code}" value="${tr.route_edu_date || ''}" placeholder="예: 12/10 20:00" />
+            </div>
+            <div class="field">
+              <label>노선교육 담당자</label>
+              <input type="text" id="edu-r-ins-${e.emp_code}" value="${tr.route_edu_instructor || ''}" placeholder="교육관 이름" />
+            </div>
+            <div class="field">
+              <label>노선교육 안내 · 메모</label>
+              <input type="text" id="edu-r-note-${e.emp_code}" value="${tr.route_edu_note || ''}" placeholder="수습사원에게 보일 안내" />
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label>2단계 · 운행실습 상태</label>
+              <select id="edu-p-st-${e.emp_code}">
+                <option value="pending" ${tr.practice_status === 'pending' ? 'selected' : ''}>대기</option>
+                <option value="in_progress" ${tr.practice_status === 'in_progress' ? 'selected' : ''}>진행 중</option>
+                <option value="completed" ${tr.practice_status === 'completed' ? 'selected' : ''}>이수 완료</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>운행실습 일정</label>
+              <input type="text" id="edu-p-dt-${e.emp_code}" value="${tr.practice_date || ''}" placeholder="예: 12/12 21:00" />
+            </div>
+            <div class="field">
+              <label>운행실습 담당자</label>
+              <input type="text" id="edu-p-ins-${e.emp_code}" value="${tr.practice_instructor || ''}" placeholder="교육관 이름" />
+            </div>
+            <div class="field">
+              <label>운행실습 안내 · 평가</label>
+              <input type="text" id="edu-p-note-${e.emp_code}" value="${tr.practice_note || ''}" placeholder="실습 노선 및 피드백" />
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  box.querySelectorAll('[data-save-edu]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const code = btn.dataset.saveEdu;
+      const payload = {
+        emp_code: code,
+        route_edu_status: document.getElementById(`edu-r-st-${code}`).value,
+        route_edu_date: document.getElementById(`edu-r-dt-${code}`).value.trim(),
+        route_edu_instructor: document.getElementById(`edu-r-ins-${code}`).value.trim(),
+        route_edu_note: document.getElementById(`edu-r-note-${code}`).value.trim(),
+        practice_status: document.getElementById(`edu-p-st-${code}`).value,
+        practice_date: document.getElementById(`edu-p-dt-${code}`).value.trim(),
+        practice_instructor: document.getElementById(`edu-p-ins-${code}`).value.trim(),
+        practice_note: document.getElementById(`edu-p-note-${code}`).value.trim(),
+        updated_at: new Date().toISOString()
+      };
+
+      const { error } = await supabase.from('employee_trainings').upsert(payload);
+      if (error) {
+        showToast('교육정보 저장에 실패했어요.');
+        return;
+      }
+
+      await writeAuditLog(
+        adminEmp.emp_code,
+        adminEmp.name,
+        '교육관리',
+        '수습 교육정보 갱신',
+        `사번 ${code} (노선교육:${payload.route_edu_status}, 운행실습:${payload.practice_status})`
+      );
+      showToast('교육정보를 저장했어요.');
+      await loadTrainings();
+    });
+  });
+
+  box.querySelectorAll('[data-promote-emp]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const code = btn.dataset.promoteEmp;
+      if (!confirm(`${code}번 수습사원을 정규 '사원' 직급으로 승급할까요?`)) return;
+
+      await supabase
+        .from('employees')
+        .update({
+          position: '사원',
+          status: 'active',
+          base_salary: POSITION_SALARIES['사원'],
+          updated_at: new Date().toISOString()
+        })
+        .eq('emp_code', code);
+
+      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '교육관리', '정규 사원 승급', `사번 ${code} (수습사원 -> 사원)`);
+      showToast('정규 사원으로 승급했어요!');
+      await loadAllAdminData();
+    });
+  });
+}
 
 async function loadWorkingAndTimetables() {
   const { data: working } = await supabase
@@ -313,7 +478,7 @@ async function loadPayroll() {
   for (const e of emps || []) {
     const trips = e.monthly_trips || 0;
     const isEligible = trips >= 10;
-    const base = isEligible ? POSITION_SALARIES[e.position] || e.base_salary || 18000 : 0;
+    const base = isEligible ? POSITION_SALARIES[e.position] ?? e.base_salary ?? 20000 : 0;
 
     const { data: existingRec } = await supabase
       .from('payroll_records')
@@ -363,7 +528,7 @@ async function loadPayroll() {
       (r) => `
       <tr>
         <td><strong>${r.emp_name}</strong> (${r.emp_code})</td>
-        <td>${r.emp_status === 'probation' ? '<span class="badge badge-warn">수습</span> ' : ''}${r.position}</td>
+        <td>${r.position === '수습사원' || r.emp_status === 'probation' ? '<span class="badge badge-warn">수습</span> ' : ''}${r.position}</td>
         <td><strong>${r.completed_trips}탕</strong></td>
         <td>${r.is_eligible ? '<span class="badge badge-working">충족</span>' : '<span class="badge badge-off">미달</span>'}</td>
         <td>${r.base_salary.toLocaleString()}원</td>
@@ -573,6 +738,7 @@ async function loadLogsAndReports() {
 document.getElementById('btn-export-backup').addEventListener('click', async () => {
   const tables = [
     'employees',
+    'employee_trainings',
     'route_timetables',
     'settlement_periods',
     'attendance_sessions',
