@@ -50,9 +50,9 @@ body {
   position: sticky;
   top: 0;
   z-index: 100;
-  height: 60px;
+  height: 62px;
   padding: 0 20px;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(229, 232, 235, 0.7);
   display: flex;
@@ -63,23 +63,15 @@ body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   text-decoration: none;
-  color: var(--text-1);
 }
 
-.brand-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--whale);
-}
-
-.brand-title {
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: -0.4px;
-  color: var(--whale);
+.brand-logo {
+  height: 30px;
+  width: auto;
+  display: block;
+  object-fit: contain;
 }
 
 .nav-actions {
@@ -116,13 +108,13 @@ body {
 }
 
 .container {
-  max-width: 760px;
+  max-width: 780px;
   margin: 0 auto;
   padding: 28px 20px 80px;
 }
 
 .container.wide {
-  max-width: 1120px;
+  max-width: 1160px;
 }
 
 @keyframes fadeUp {
@@ -135,7 +127,7 @@ body {
 }
 
 .launcher-wrap {
-  min-height: calc(100vh - 60px);
+  min-height: calc(100vh - 62px);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -244,6 +236,168 @@ body {
   font-weight: 700;
   letter-spacing: -0.4px;
   color: var(--text-1);
+}
+
+/* 프로필 아바타 */
+.avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--whale-soft);
+  border: 1.5px solid var(--line);
+  flex-shrink: 0;
+}
+
+.avatar-lg {
+  width: 56px;
+  height: 56px;
+}
+
+.avatar-btn {
+  position: relative;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.avatar-edit-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--whale);
+  color: #FFFFFF;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #FFFFFF;
+}
+
+/* 랭킹 레이아웃 */
+.ranking-layout {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  margin-bottom: 10px;
+}
+
+.rank-row.top-1 {
+  background: linear-gradient(135deg, #EEF3FA 0%, #E1ECFB 100%);
+  border: 1.5px solid var(--whale-tint);
+}
+
+.rank-row.is-me {
+  background: var(--whale);
+  color: #FFFFFF;
+}
+
+.rank-row.is-me .rank-sub {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.rank-row.is-me .rank-trips {
+  color: #FFFFFF;
+}
+
+.rank-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rank-num {
+  width: 30px;
+  font-size: 17px;
+  font-weight: 800;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.rank-name {
+  font-size: 15.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rank-sub {
+  font-size: 12.5px;
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+.rank-trips {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--whale);
+  white-space: nowrap;
+}
+
+.rank-divider {
+  border: none;
+  border-top: 1px dashed var(--line);
+  margin: 14px 0;
+}
+
+.stat-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stat-side-box {
+  background: var(--bg);
+  border-radius: var(--r-md);
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stat-side-box .label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.stat-side-box .val {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--whale);
+  letter-spacing: -0.4px;
+}
+
+/* 실시간 배차간격 칩 */
+.headway-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--whale-soft);
+  color: var(--whale);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .hub-grid {
@@ -764,8 +918,8 @@ td {
   font-weight: 600;
 }
 
-@media (max-width: 680px) {
-  .launcher-grid, .hub-grid, .stat-row, .stat-row.cols-4 {
+@media (max-width: 720px) {
+  .launcher-grid, .hub-grid, .stat-row, .stat-row.cols-4, .ranking-layout {
     grid-template-columns: 1fr;
   }
   .launcher-title h1 {
