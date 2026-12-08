@@ -2,6 +2,8 @@ import {
   supabase,
   ADMIN_CODES,
   POSITION_SALARIES,
+  ROUTE_GUIDE,
+  isProbationEmployee,
   getKSTDateString,
   formatTime,
   formatMinutes,
@@ -22,6 +24,31 @@ if (!empCode) {
   window.location.replace('index.html');
 }
 
+const RANDOM_PREFIXES = [
+  '우리 회사의 중심,',
+  '밤에서 빛나는 별,',
+  '햇살보다 반짝이는,',
+  '삼산의 든든한 버팀목,',
+  '오늘도 도로 위의 주인공,',
+  '승객들의 하루를 여는,',
+  '가장 믿음직한 핸들,',
+  '삼산여객의 자부심,',
+  '바닷바람보다 상쾌한,',
+  '언제나 완벽한 정시 운행,',
+  '월송과 삼산을 잇는 다리,',
+  '기분 좋은 하루의 시작,',
+  '안전 운행의 아이콘,',
+  '모두가 기다리는 베스트 드라이버,',
+  '오늘도 멋지게 달려볼까요?',
+  '삼산 거리를 빛내는,',
+  '따뜻한 미소로 승객을 맞이하는,',
+  '흔들림 없는 프로 드라이버,',
+  '오늘 운행도 기대되는,',
+  '최고의 컨디션으로 출발하는,'
+];
+
+const pickedPrefix = RANDOM_PREFIXES[Math.floor(Math.random() * RANDOM_PREFIXES.length)];
+
 let currentEmp = null;
 let activeSession = null;
 let todayDispatches = [];
@@ -33,7 +60,6 @@ if (ADMIN_CODES.includes(empCode)) {
   document.getElementById('btn-admin-link').style.display = 'inline-flex';
 }
 
-// 토스풍 확인 모달 헬퍼
 function askConfirm({ title, desc = '', okText = '네, 할게요', danger = false }) {
   return new Promise((resolve) => {
     const modal = document.getElementById('confirm-modal');
@@ -63,9 +89,8 @@ function askConfirm({ title, desc = '', okText = '네, 할게요', danger = fals
   });
 }
 
-// 화면 전환 (허브 <-> 서브뷰)
 function openView(viewId) {
-  ['view-hub', 'view-dispatch', 'view-trips', 'view-reports', 'view-payroll'].forEach((id) => {
+  ['view-hub', 'view-dispatch', 'view-training', 'view-trips', 'view-reports', 'view-payroll'].forEach((id) => {
     document.getElementById(id).style.display = id === viewId ? 'block' : 'none';
   });
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -75,7 +100,6 @@ document.querySelectorAll('[data-back]').forEach((btn) => {
   btn.addEventListener('click', () => openView('view-hub'));
 });
 
-// 기기 등록 해제
 document.getElementById('btn-reset-device').addEventListener('click', async () => {
   const ok = await askConfirm({
     title: '기기 등록을 해제할까요?',
@@ -89,7 +113,6 @@ document.getElementById('btn-reset-device').addEventListener('click', async () =
   }
 });
 
-// 선택 칩 제어 (노선 / 방면 / 수정모드)
 document.querySelectorAll('#route-chips .choice-chip').forEach((chip) => {
   chip.addEventListener('click', () => {
     document.querySelectorAll('#route-chips .choice-chip').forEach((c) => c.classList.remove('selected'));
@@ -115,7 +138,6 @@ document.querySelectorAll('#edit-mode-chips .choice-chip').forEach((chip) => {
   });
 });
 
-// 허브 버튼 연결
 document.getElementById('hub-btn-dispatch').addEventListener('click', () => {
   if (!activeSession) {
     showToast('먼저 출근한 뒤에 배차를 등록해 주세요.');
@@ -125,17 +147,18 @@ document.getElementById('hub-btn-dispatch').addEventListener('click', () => {
   setTimeout(() => document.getElementById('disp-vehicle').focus(), 80);
 });
 
+document.getElementById('hub-btn-training').addEventListener('click', () => {
+  if (!isProbationEmployee(currentEmp)) return;
+  openView('view-training');
+});
+
 document.getElementById('hub-btn-trips').addEventListener('click', () => openView('view-trips'));
 document.getElementById('hub-btn-reports').addEventListener('click', () => openView('view-reports'));
 document.getElementById('hub-btn-payroll').addEventListener('click', () => openView('view-payroll'));
 
-// 출퇴근 통합 허브 버튼
 document.getElementById('hub-btn-attendance').addEventListener('click', async () => {
   if (!activeSession) {
-    const ok = await askConfirm({
-      title: '지금 출근할까요?',
-      okText: '네, 출근할게요'
-    });
+    const ok = await askConfirm({ title: '지금 출근할까요?', okText: '네, 출근할게요' });
     if (!ok) return;
 
     const today = getKSTDateString();
@@ -182,11 +205,7 @@ document.getElementById('hub-btn-attendance').addEventListener('click', async ()
 
     await supabase
       .from('attendance_sessions')
-      .update({
-        clock_out: now.toISOString(),
-        status: 'completed',
-        work_minutes: workMinutes
-      })
+      .update({ clock_out: now.toISOString(), status: 'completed', work_minutes: workMinutes })
       .eq('id', activeSession.id);
 
     await supabase
@@ -215,7 +234,6 @@ document.getElementById('hub-btn-attendance').addEventListener('click', async ()
   }
 });
 
-// 30분 근무 확인
 document.getElementById('btn-check-30m').addEventListener('click', async () => {
   if (!activeSession) return;
   await supabase
@@ -245,11 +263,18 @@ async function refreshPortal() {
   }
   currentEmp = emp;
 
-  document.getElementById('emp-greeting').textContent = `${emp.name}님`;
+  document.getElementById('emp-random-prefix').textContent = pickedPrefix;
+  document.getElementById('emp-greeting').textContent = `${emp.name}님 안녕하세요!`;
   document.getElementById('emp-meta').textContent = `${emp.emp_code} · ${emp.position} · ${emp.assigned_route}`;
-  document.getElementById('emp-probation-badge').style.display = emp.status === 'probation' ? 'inline-flex' : 'none';
 
-  // 기본 담당 노선 칩 자동 선택
+  const isProbation = isProbationEmployee(emp);
+  document.getElementById('emp-probation-badge').style.display = isProbation ? 'inline-flex' : 'none';
+  document.getElementById('hub-btn-training').style.display = isProbation ? 'flex' : 'none';
+
+  if (isProbation) {
+    await renderTrainingInfo();
+  }
+
   if (emp.assigned_route === '101번' || emp.assigned_route === '202번') {
     selectedRoute = emp.assigned_route;
     document.querySelectorAll('#route-chips .choice-chip').forEach((c) => {
@@ -315,11 +340,13 @@ async function refreshPortal() {
 
   document.getElementById('stat-today-time').textContent = formatMinutes(todayWorkMins);
   document.getElementById('stat-month-trips').textContent = `${emp.monthly_trips || 0}탕`;
+
   const left = Math.max(0, 10 - (emp.monthly_trips || 0));
   document.getElementById('stat-pay-eligible').innerHTML =
     left === 0
       ? '<span style="color:var(--green-tx);">충족</span>'
       : `<span style="color:var(--whale);">${left}탕 남음</span>`;
+
   document.getElementById('hub-trips-sub').textContent = `오늘 ${todayTrips}탕 완료`;
 
   const { data: disps } = await supabase
@@ -332,6 +359,103 @@ async function refreshPortal() {
   todayDispatches = disps || [];
   renderDispatches();
   await renderReportsAndHistory();
+}
+
+async function renderTrainingInfo() {
+  const { data: tr } = await supabase
+    .from('employee_trainings')
+    .select('*')
+    .eq('emp_code', empCode)
+    .maybeSingle();
+
+  const edu = tr || {
+    route_edu_status: 'pending',
+    route_edu_date: '',
+    route_edu_instructor: '',
+    route_edu_note: '',
+    practice_status: 'pending',
+    practice_date: '',
+    practice_instructor: '',
+    practice_note: ''
+  };
+
+  const labelMap = {
+    pending: { text: '대기', badge: 'badge-off', node: '' },
+    in_progress: { text: '진행 중', badge: 'badge-whale', node: 'active' },
+    completed: { text: '이수 완료', badge: 'badge-working', node: 'done' }
+  };
+
+  const s1 = labelMap[edu.route_edu_status] || labelMap.pending;
+  const s2 = labelMap[edu.practice_status] || labelMap.pending;
+
+  document.getElementById('hub-training-sub').textContent =
+    edu.practice_status === 'completed'
+      ? '모든 교육 이수 완료'
+      : edu.route_edu_status === 'completed'
+      ? '2단계 운행실습 단계'
+      : '1단계 노선교육 단계';
+
+  document.getElementById('my-training-progress').innerHTML = `
+    <div class="step-flow">
+      <div class="step-node ${s1.node}">
+        <div style="font-size:12px; font-weight:700; opacity:0.75;">STEP 1</div>
+        <div style="font-size:16px; font-weight:800; margin-top:2px;">노선교육</div>
+        <div style="font-size:12.5px; font-weight:700; margin-top:4px;">${s1.text}</div>
+      </div>
+      <span class="step-arrow">→</span>
+      <div class="step-node ${s2.node}">
+        <div style="font-size:12px; font-weight:700; opacity:0.75;">STEP 2</div>
+        <div style="font-size:16px; font-weight:800; margin-top:2px;">운행실습</div>
+        <div style="font-size:12.5px; font-weight:700; margin-top:4px;">${s2.text}</div>
+      </div>
+    </div>
+
+    <div class="list-item">
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+          <strong style="font-size:16px;">1. 노선교육</strong>
+          <span class="badge ${s1.badge}">${s1.text}</span>
+        </div>
+        <div style="font-size:13.5px; color:var(--text-2);">
+          일정: ${edu.route_edu_date || '미정'} · 담당: ${edu.route_edu_instructor || '배정 대기'}
+        </div>
+        ${edu.route_edu_note ? `<div style="font-size:13.5px; color:var(--text-1); margin-top:6px; background:var(--bg); padding:10px 12px; border-radius:10px;">${edu.route_edu_note}</div>` : ''}
+      </div>
+    </div>
+
+    <div class="list-item">
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+          <strong style="font-size:16px;">2. 운행실습</strong>
+          <span class="badge ${s2.badge}">${s2.text}</span>
+        </div>
+        <div style="font-size:13.5px; color:var(--text-2);">
+          일정: ${edu.practice_date || '노선교육 후 안내'} · 담당: ${edu.practice_instructor || '배정 대기'}
+        </div>
+        ${edu.practice_note ? `<div style="font-size:13.5px; color:var(--text-1); margin-top:6px; background:var(--bg); padding:10px 12px; border-radius:10px;">${edu.practice_note}</div>` : ''}
+      </div>
+    </div>
+  `;
+
+  document.getElementById('training-route-guide').innerHTML = Object.entries(ROUTE_GUIDE)
+    .map(
+      ([routeNo, info]) => `
+      <div class="route-guide-box">
+        <div style="display:flex; align-items:center; justify-content:space-between;">
+          <strong style="font-size:17px; color:var(--whale);">${routeNo}</strong>
+          <span class="badge badge-whale">${info.interval}</span>
+        </div>
+        <div style="font-size:13.5px; margin-top:8px; display:flex; flex-direction:column; gap:3px;">
+          <div><strong>월송터미널행</strong> · 매시 ${info.wolsong}분</div>
+          <div><strong>삼산터미널행</strong> · 매시 ${info.samsan}분</div>
+        </div>
+        <div class="route-stops">
+          ${info.stops.join(' → ')}
+        </div>
+      </div>
+    `
+    )
+    .join('');
 }
 
 function bindTripActions(container, activeList) {
@@ -348,11 +472,7 @@ function bindTripActions(container, activeList) {
 
       try {
         const res = await completeDispatchTrip(target, currentEmp);
-        showToast(
-          res.roundTripCreated
-            ? '운행을 마쳤어요! 왕복 1탕이 올라갔어요.'
-            : '운행을 마쳤어요.'
-        );
+        showToast(res.roundTripCreated ? '운행을 마쳤어요! 왕복 1탕이 올라갔어요.' : '운행을 마쳤어요.');
         await refreshPortal();
       } catch (err) {
         showToast(err.message);
@@ -374,7 +494,6 @@ function bindTripActions(container, activeList) {
 function renderDispatches() {
   const activeList = todayDispatches.filter((d) => d.status === 'active');
 
-  // 허브 상단 진행중 운행 배너
   const liveBanner = document.getElementById('live-trip-banner');
   if (activeList.length === 0) {
     liveBanner.innerHTML = '';
@@ -403,7 +522,6 @@ function renderDispatches() {
     bindTripActions(liveBanner, activeList);
   }
 
-  // 서브뷰 진행중 운행
   const activeBox = document.getElementById('my-active-dispatches');
   if (activeList.length === 0) {
     activeBox.innerHTML = `<div class="empty-box">지금 운행 중인 배차가 없어요</div>`;
@@ -427,7 +545,6 @@ function renderDispatches() {
     bindTripActions(activeBox, activeList);
   }
 
-  // 오늘 전체 배차
   const todayBox = document.getElementById('my-today-dispatches');
   if (todayDispatches.length === 0) {
     todayBox.innerHTML = `<div class="empty-box">오늘 운행 기록이 없어요</div>`;
@@ -562,12 +679,12 @@ async function renderReportsAndHistory() {
     });
   }
 
-  // 급여 요약
-  const basePay = POSITION_SALARIES[currentEmp.position] || currentEmp.base_salary || 18000;
+  const basePay = POSITION_SALARIES[currentEmp.position] ?? currentEmp.base_salary ?? 20000;
   const trips = currentEmp.monthly_trips || 0;
   const isEligible = trips >= 10;
 
   document.getElementById('my-payroll-summary').innerHTML = `
+    <div class="list-item"><span style="color:var(--text-2);">현재 직급</span><strong>${currentEmp.position}</strong></div>
     <div class="list-item"><span style="color:var(--text-2);">직책 기본 급여</span><strong>${basePay.toLocaleString()}원</strong></div>
     <div class="list-item"><span style="color:var(--text-2);">이번 정산 완료 탕수</span><strong>${trips}탕</strong></div>
     <div class="list-item">
@@ -580,7 +697,6 @@ async function renderReportsAndHistory() {
     </div>
   `;
 
-  // 최근 출퇴근 기록
   const { data: sessHist } = await supabase
     .from('attendance_sessions')
     .select('*')
@@ -613,7 +729,6 @@ async function renderReportsAndHistory() {
           .join('');
 }
 
-// 배차 등록 실행
 document.getElementById('btn-register-dispatch').addEventListener('click', async () => {
   const vehicleNo = document.getElementById('disp-vehicle').value.trim();
   if (!vehicleNo) {
@@ -645,7 +760,6 @@ document.getElementById('btn-register-dispatch').addEventListener('click', async
   }
 });
 
-// 배차 변경/취소 모달 저장
 document.getElementById('btn-close-disp-modal').addEventListener('click', () => {
   document.getElementById('disp-edit-modal').classList.remove('open');
 });
