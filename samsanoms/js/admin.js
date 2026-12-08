@@ -3,6 +3,8 @@ import {
   ADMIN_CODES,
   POSITION_SALARIES,
   isProbationEmployee,
+  calculatePay,
+  getThirdSaturday,
   getKSTDateString,
   formatDateTime,
   formatMinutes,
@@ -97,23 +99,31 @@ async function loadEmployees() {
 
   const tbody = document.getElementById('adm-emp-tbody');
   tbody.innerHTML = (emps || [])
-    .map(
-      (e) => `
-      <tr>
-        <td><strong>${e.emp_code}</strong></td>
-        <td>${e.name} ${e.nickname && e.nickname !== e.name ? `(${e.nickname})` : ''}</td>
-        <td>${e.position}</td>
-        <td>${e.assigned_route} · ${e.department || '-'}</td>
-        <td>${statusBadge[e.status] || e.status}</td>
-        <td><strong>${e.monthly_trips || 0}탕</strong></td>
-        <td>${formatMinutes(e.total_work_minutes || 0)}</td>
-        <td style="display:flex; gap:6px;">
-          <button type="button" class="btn btn-soft btn-sm" data-fill-emp="${e.emp_code}">수정</button>
-          ${e.status !== 'resigned' ? `<button type="button" class="btn btn-gray btn-sm" data-resign-emp="${e.emp_code}">퇴사</button>` : ''}
-        </td>
-      </tr>
-    `
-    )
+    .map((e) => {
+      const abMonths = e.abnormal_pay_months || 0;
+      const abBadge =
+        abMonths >= 2
+          ? `<span class="badge badge-danger">${abMonths}개월 (해임 검토)</span>`
+          : abMonths === 1
+          ? `<span class="badge badge-warn">1개월</span>`
+          : '<span style="color:var(--text-3);">-</span>';
+
+      return `
+        <tr>
+          <td><strong>${e.emp_code}</strong></td>
+          <td>${e.name} ${e.nickname && e.nickname !== e.name ? `(${e.nickname})` : ''}</td>
+          <td>${e.position}</td>
+          <td>${e.assigned_route} · ${e.department || '-'}</td>
+          <td>${statusBadge[e.status] || e.status}</td>
+          <td><strong>${e.monthly_trips || 0}탕</strong></td>
+          <td>${abBadge}</td>
+          <td style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-soft btn-sm" data-fill-emp="${e.emp_code}">수정</button>
+            ${e.status !== 'resigned' ? `<button type="button" class="btn btn-gray btn-sm" data-resign-emp="${e.emp_code}">퇴사</button>` : ''}
+          </td>
+        </tr>
+      `;
+    })
     .join('');
 
   tbody.querySelectorAll('[data-fill-emp]').forEach((btn) => {
@@ -306,13 +316,7 @@ async function loadTrainings() {
         return;
       }
 
-      await writeAuditLog(
-        adminEmp.emp_code,
-        adminEmp.name,
-        '교육관리',
-        '수습 교육정보 갱신',
-        `사번 ${code} (노선교육:${payload.route_edu_status}, 운행실습:${payload.practice_status})`
-      );
+      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '교육관리', '수습 교육정보 갱신', `사번 ${code}`);
       showToast('교육정보를 저장했어요.');
       await loadTrainings();
     });
@@ -333,7 +337,7 @@ async function loadTrainings() {
         })
         .eq('emp_code', code);
 
-      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '교육관리', '정규 사원 승급', `사번 ${code} (수습사원 -> 사원)`);
+      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '교육관리', '정규 사원 승급', `사번 ${code}`);
       showToast('정규 사원으로 승급했어요!');
       await loadAllAdminData();
     });
@@ -457,6 +461,7 @@ document.getElementById('btn-apply-adjust').addEventListener('click', async () =
   await loadAllAdminData();
 });
 
+// 급여정산 (1~9탕 10%~90% 비례지급 + 사장 재량 예외 정상지급)
 async function loadPayroll() {
   const { data: period } = await supabase
     .from('settlement_periods')
@@ -467,7 +472,8 @@ async function loadPayroll() {
     .single();
 
   if (!period) return;
-  document.getElementById('pay-period-info').textContent = `${period.title} (${period.start_date} ~ ${period.pay_date})`;
+  document.getElementById('pay-period-info').textContent =
+    `${period.title} (${period.start_date} ~ 지급일 ${period.pay_date} · 매달 셋째주 토요일)`;
 
   const { data: emps } = await supabase
     .from('employees')
@@ -477,8 +483,6 @@ async function loadPayroll() {
 
   for (const e of emps || []) {
     const trips = e.monthly_trips || 0;
-    const isEligible = trips >= 10;
-    const base = isEligible ? POSITION_SALARIES[e.position] ?? e.base_salary ?? 20000 : 0;
 
     const { data: existingRec } = await supabase
       .from('payroll_records')
@@ -487,9 +491,12 @@ async function loadPayroll() {
       .eq('emp_code', e.emp_code)
       .maybeSingle();
 
+    const isException = Boolean(existingRec?.is_exception_full_pay);
+    const { payRate, basePay, isNormal } = calculatePay(e, trips, isException);
+
     const indBonus = existingRec?.individual_bonus || 0;
-    const globBonus = period.global_bonus || 0;
-    const totalPay = isEligible ? base + indBonus + globBonus : indBonus;
+    const globBonus = isNormal ? period.global_bonus || 0 : 0;
+    const totalPay = basePay + indBonus + globBonus;
 
     await supabase.from('payroll_records').upsert(
       {
@@ -499,10 +506,12 @@ async function loadPayroll() {
         position: e.position,
         emp_status: e.status,
         completed_trips: trips,
-        is_eligible: isEligible,
-        base_salary: base,
+        is_eligible: isNormal,
+        pay_rate: payRate,
+        is_exception_full_pay: isException,
+        base_salary: basePay,
         individual_bonus: indBonus,
-        global_bonus: isEligible ? globBonus : 0,
+        global_bonus: globBonus,
         total_pay: totalPay
       },
       { onConflict: 'period_id,emp_code' }
@@ -515,43 +524,69 @@ async function loadPayroll() {
     .eq('period_id', period.id)
     .order('emp_code', { ascending: true });
 
-  const eligibleList = (recs || []).filter((r) => r.is_eligible);
+  const normalList = (recs || []).filter((r) => r.pay_rate === 100);
   const totalScheduled = (recs || []).reduce((acc, r) => acc + (r.total_pay || 0), 0);
 
-  document.getElementById('pay-eligible-count').textContent = `${eligibleList.length}명`;
+  document.getElementById('pay-eligible-count').textContent = `${normalList.length}명`;
   document.getElementById('pay-total-amount').textContent = `${totalScheduled.toLocaleString()}원`;
   document.getElementById('pay-global-bonus').textContent = `${(period.global_bonus || 0).toLocaleString()}원`;
 
   const tbody = document.getElementById('adm-pay-tbody');
   tbody.innerHTML = (recs || [])
-    .map(
-      (r) => `
-      <tr>
-        <td><strong>${r.emp_name}</strong> (${r.emp_code})</td>
-        <td>${r.position === '수습사원' || r.emp_status === 'probation' ? '<span class="badge badge-warn">수습</span> ' : ''}${r.position}</td>
-        <td><strong>${r.completed_trips}탕</strong></td>
-        <td>${r.is_eligible ? '<span class="badge badge-working">충족</span>' : '<span class="badge badge-off">미달</span>'}</td>
-        <td>${r.base_salary.toLocaleString()}원</td>
-        <td>${(r.individual_bonus + r.global_bonus).toLocaleString()}원</td>
-        <td><strong>${r.total_pay.toLocaleString()}원</strong></td>
-        <td>${r.is_received ? `<span class="badge badge-completed">완료</span>` : '<span class="badge badge-off">대기</span>'}</td>
-        <td style="display:flex; gap:6px;">
-          <button type="button" class="btn btn-soft btn-sm" data-ind-bonus="${r.id}">보너스</button>
-          ${!r.is_received && r.total_pay > 0 ? `<button type="button" class="btn btn-whale btn-sm" data-mark-paid="${r.id}">수령완료</button>` : ''}
-        </td>
-      </tr>
-    `
-    )
+    .map((r) => {
+      const rateBadge = r.is_exception_full_pay
+        ? '<span class="badge badge-whale">예외 100%</span>'
+        : r.pay_rate === 100
+        ? '<span class="badge badge-working">100%</span>'
+        : r.pay_rate > 0
+        ? `<span class="badge badge-warn">${r.pay_rate}%</span>`
+        : '<span class="badge badge-off">0%</span>';
+
+      return `
+        <tr>
+          <td><strong>${r.emp_name}</strong> (${r.emp_code})</td>
+          <td>${r.position}</td>
+          <td><strong>${r.completed_trips}탕</strong></td>
+          <td>${rateBadge}</td>
+          <td>${r.base_salary.toLocaleString()}원</td>
+          <td>${(r.individual_bonus + r.global_bonus).toLocaleString()}원</td>
+          <td><strong>${r.total_pay.toLocaleString()}원</strong></td>
+          <td>${r.is_received ? '<span class="badge badge-completed">완료</span>' : '<span class="badge badge-off">대기</span>'}</td>
+          <td style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${
+              r.completed_trips < 10
+                ? `<button type="button" class="btn btn-gray btn-sm" data-toggle-exc="${r.id}" data-cur-exc="${r.is_exception_full_pay ? '1' : '0'}">${r.is_exception_full_pay ? '예외해제' : '예외정상'}</button>`
+                : ''
+            }
+            <button type="button" class="btn btn-soft btn-sm" data-ind-bonus="${r.id}">추가수당</button>
+            ${!r.is_received && r.total_pay > 0 ? `<button type="button" class="btn btn-whale btn-sm" data-mark-paid="${r.id}">수령완료</button>` : ''}
+          </td>
+        </tr>
+      `;
+    })
     .join('');
+
+  tbody.querySelectorAll('[data-toggle-exc]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = btn.dataset.curExc !== '1';
+      await supabase
+        .from('payroll_records')
+        .update({ is_exception_full_pay: next })
+        .eq('id', btn.dataset.toggleExc);
+      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', next ? '예외 정상지급 적용' : '예외 정상지급 해제', `ID:${btn.dataset.toggleExc}`);
+      showToast(next ? '사장 재량 예외 정상지급으로 바꿨어요.' : '예외 정상지급을 해제했어요.');
+      await loadPayroll();
+    });
+  });
 
   tbody.querySelectorAll('[data-ind-bonus]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const val = prompt('개별 보너스 금액(원)을 입력해 주세요:', '5000');
+      const val = prompt('추가수당 금액(원)을 입력해 주세요:', '5000');
       if (val === null) return;
       const bonus = Math.max(0, Number(val) || 0);
       await supabase.from('payroll_records').update({ individual_bonus: bonus }).eq('id', btn.dataset.indBonus);
-      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', '개별 보너스', `${bonus}원`);
-      showToast('개별 보너스를 반영했어요.');
+      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', '추가수당 설정', `${bonus}원`);
+      showToast('추가수당을 반영했어요.');
       await loadPayroll();
     });
   });
@@ -605,6 +640,26 @@ document.getElementById('btn-confirm-payroll').addEventListener('click', async (
     .single();
 
   if (openPeriod) {
+    // 비정상 월급 수령 개월수 자동 갱신 (100% 미만 시 +1, 정상지급 시 0 초기화)
+    const { data: recs } = await supabase
+      .from('payroll_records')
+      .select('emp_code, pay_rate')
+      .eq('period_id', openPeriod.id);
+
+    for (const r of recs || []) {
+      const { data: cur } = await supabase
+        .from('employees')
+        .select('abnormal_pay_months')
+        .eq('emp_code', r.emp_code)
+        .single();
+
+      const nextAbnormal = r.pay_rate < 100 ? (cur?.abnormal_pay_months || 0) + 1 : 0;
+      await supabase
+        .from('employees')
+        .update({ abnormal_pay_months: nextAbnormal })
+        .eq('emp_code', r.emp_code);
+    }
+
     await supabase
       .from('settlement_periods')
       .update({
@@ -615,16 +670,23 @@ document.getElementById('btn-confirm-payroll').addEventListener('click', async (
       .eq('id', openPeriod.id);
   }
 
+  // 다음 달 셋째주 토요일을 지급일로 새 정산기간 생성
+  const now = new Date();
+  const nextMonthDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const nextYear = nextMonthDate.getFullYear();
+  const nextMonth = nextMonthDate.getMonth() + 1;
+  const nextPayDate = getThirdSaturday(nextYear, nextMonth);
   const today = getKSTDateString();
+
   await supabase.from('settlement_periods').insert({
-    title: `${today} 정기 정산`,
+    title: `${nextYear}년 ${nextMonth}월 정기 정산`,
     start_date: today,
-    pay_date: today,
+    pay_date: nextPayDate,
     status: 'open'
   });
 
   await supabase.from('employees').update({ monthly_trips: 0 }).neq('emp_code', '');
-  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', '정산 확정', '새 정산기간 시작');
+  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', '정산 확정', `다음 지급일 ${nextPayDate}`);
   showToast('정산을 확정했어요.');
   await loadAllAdminData();
 });
