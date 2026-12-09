@@ -1,23 +1,25 @@
 import {
   supabase,
   ROUTE_GUIDE,
-  getKSTDateString,
+  escapeHtml,
   formatTime,
   formatDateTime,
-  runAutoMaintenance,
   showToast
 } from './supabase-client.js';
 
 document.querySelectorAll('.seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.remove('active');
+      b.setAttribute('aria-selected', 'false');
+    });
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
     btn.classList.add('active');
+    btn.setAttribute('aria-selected', 'true');
     document.getElementById(btn.dataset.tab).classList.add('active');
   });
 });
 
-// 노선별 실시간 배차간격 계산
 function calcRealTimeHeadway(routeNo, todayTrips, activeTrips) {
   const defaultMin = ROUTE_GUIDE[routeNo]?.defaultInterval || 12;
   const routeToday = todayTrips.filter((t) => t.route_no === routeNo);
@@ -32,9 +34,7 @@ function calcRealTimeHeadway(routeNo, todayTrips, activeTrips) {
 
     for (let i = 1; i < times.length; i++) {
       const diffMin = Math.round((times[i] - times[i - 1]) / 60000);
-      if (diffMin > 0 && diffMin <= 120) {
-        gaps.push(diffMin);
-      }
+      if (diffMin > 0 && diffMin <= 120) gaps.push(diffMin);
     }
   });
 
@@ -45,17 +45,12 @@ function calcRealTimeHeadway(routeNo, todayTrips, activeTrips) {
   }
 
   if (routeActive.length >= 2) {
-    const times = routeActive
-      .map((t) => new Date(t.departure_time).getTime())
-      .sort((a, b) => a - b);
+    const times = routeActive.map((t) => new Date(t.departure_time).getTime()).sort((a, b) => a - b);
     const diffMin = Math.round((times[times.length - 1] - times[0]) / 60000);
     if (diffMin > 0) return `실시간 배차간격 약 ${diffMin}분`;
   }
 
-  if (routeActive.length === 1) {
-    return `단독 운행 중 (기본 ${defaultMin}분)`;
-  }
-
+  if (routeActive.length === 1) return `단독 운행 중 (기본 ${defaultMin}분)`;
   return `운행 대기 (기본 ${defaultMin}분)`;
 }
 
@@ -66,20 +61,19 @@ function renderRouteList(trips) {
 
   return trips
     .map((t) => {
-      const isWolsong = t.direction === '월송 방면';
-      const dirBadge = isWolsong
-        ? '<span class="badge badge-whale">월송 방면</span>'
-        : '<span class="badge badge-completed">삼산 방면</span>';
-      const driver = t.employees?.nickname || t.employees?.name || t.emp_code;
+      const dirBadge =
+        t.direction === '월송 방면'
+          ? '<span class="badge badge-whale">월송 방면</span>'
+          : '<span class="badge badge-completed">삼산 방면</span>';
 
       return `
         <div class="list-item">
           <div style="display:flex; align-items:center; gap:10px;">
             ${dirBadge}
-            <strong style="font-size:17px;">${t.vehicle_no}호</strong>
-            <span style="font-size:14px; color:var(--text-2);">${driver}</span>
+            <strong style="font-size:17px;">${escapeHtml(t.vehicle_no)}호</strong>
+            <span style="font-size:14px; color:var(--text-2);">${escapeHtml(t.driver_name || '-')}</span>
           </div>
-          <strong style="font-size:16px; color:var(--whale);">${formatTime(t.departure_time)} 출발</strong>
+          <strong style="font-size:16px; color:var(--whale);">${escapeHtml(formatTime(t.departure_time))} 출발</strong>
         </div>
       `;
     })
@@ -87,25 +81,15 @@ function renderRouteList(trips) {
 }
 
 export async function loadBusInfo(manual = false) {
-  await runAutoMaintenance();
-  const today = getKSTDateString();
+  const { data, error } = await supabase.rpc('rpc_get_public_bus_info');
+  if (error || !data) {
+    showToast('운행정보를 불러오지 못했어요.');
+    return;
+  }
 
-  const [{ data: activeTrips }, { data: todayTrips }] = await Promise.all([
-    supabase
-      .from('dispatches')
-      .select('*, employees(name, nickname)')
-      .eq('status', 'active')
-      .order('departure_time', { ascending: true }),
-    supabase
-      .from('dispatches')
-      .select('route_no, direction, departure_time, status')
-      .eq('operation_date', today)
-      .in('status', ['active', 'completed'])
-      .order('departure_time', { ascending: true })
-  ]);
-
-  const activeList = activeTrips || [];
-  const todayList = todayTrips || [];
+  const activeList = data.activeTrips || [];
+  const todayList = data.todayTrips || [];
+  const logs = data.logs || [];
 
   const list101 = activeList.filter((t) => t.route_no === '101번');
   const list202 = activeList.filter((t) => t.route_no === '202번');
@@ -117,13 +101,6 @@ export async function loadBusInfo(manual = false) {
   document.getElementById('list-101').innerHTML = renderRouteList(list101);
   document.getElementById('list-202').innerHTML = renderRouteList(list202);
 
-  const { data: logs } = await supabase
-    .from('dispatch_logs')
-    .select('*')
-    .in('action_type', ['CHANGE', 'CANCEL', 'EXPIRE', 'REGISTER'])
-    .order('created_at', { ascending: false })
-    .limit(40);
-
   const typeBadge = {
     REGISTER: '<span class="badge badge-working">등록</span>',
     CHANGE: '<span class="badge badge-warn">변경</span>',
@@ -132,7 +109,7 @@ export async function loadBusInfo(manual = false) {
   };
 
   const logBox = document.getElementById('dispatch-log-list');
-  if (!logs || logs.length === 0) {
+  if (logs.length === 0) {
     logBox.innerHTML = `<div class="empty-box">아직 변동이나 취소 내역이 없어요</div>`;
   } else {
     logBox.innerHTML = logs
@@ -142,16 +119,16 @@ export async function loadBusInfo(manual = false) {
           <div>
             <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
               ${typeBadge[l.action_type] || ''}
-              <strong>${l.route_no || '-'} · ${l.direction || '-'} (${l.vehicle_no || '-'}호)</strong>
+              <strong>${escapeHtml(l.route_no || '-')} · ${escapeHtml(l.direction || '-')} (${escapeHtml(l.vehicle_no || '-')}호)</strong>
             </div>
             <div style="font-size:13.5px; color:var(--text-2);">
-              ${l.before_info} → <strong>${l.after_info}</strong>
+              ${escapeHtml(l.before_info)} → <strong>${escapeHtml(l.after_info)}</strong>
             </div>
-            ${l.reason ? `<div style="font-size:13px; color:var(--text-3); margin-top:2px;">사유: ${l.reason}</div>` : ''}
+            ${l.reason ? `<div style="font-size:13px; color:var(--text-3); margin-top:2px;">사유: ${escapeHtml(l.reason)}</div>` : ''}
           </div>
           <div style="text-align:right; font-size:12.5px; color:var(--text-3);">
-            <div>${l.emp_name || '-'}</div>
-            <div>${formatDateTime(l.created_at)}</div>
+            <div>${escapeHtml(l.emp_name || '-')}</div>
+            <div>${escapeHtml(formatDateTime(l.created_at))}</div>
           </div>
         </div>
       `
