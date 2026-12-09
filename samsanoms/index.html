@@ -3,27 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>삼산여객 운행관리 시스템</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <header class="topbar">
-    <a href="index.html?home=1" class="brand">
+    <a href="index.html?home=1" class="brand" aria-label="삼산여객 홈">
       <img src="logo.png" alt="삼산여객" class="brand-logo" />
     </a>
-    <div class="nav-actions" id="top-nav-actions"></div>
+    <nav class="nav-actions" id="top-nav-actions" aria-label="상단 메뉴"></nav>
   </header>
 
   <main class="launcher-wrap fade-up">
-    <div class="launcher-title">
+    <section class="launcher-title">
       <h1>삼산여객 운행관리 시스템</h1>
       <p>어디로 이동할까요?</p>
-    </div>
+    </section>
 
-    <div class="launcher-grid">
+    <section class="launcher-grid" aria-label="서비스 선택">
       <a href="bus-info.html" class="menu-tile">
         <div>
-          <div class="tile-icon">🚌</div>
+          <div class="tile-icon" aria-hidden="true">🚌</div>
           <h2>버스운행정보 확인</h2>
         </div>
         <span class="tile-arrow">보러 갈게요 →</span>
@@ -31,104 +32,25 @@
 
       <button type="button" id="btn-open-portal" class="menu-tile">
         <div>
-          <div class="tile-icon">🪪</div>
+          <div class="tile-icon" aria-hidden="true">🪪</div>
           <h2>종사자 포털</h2>
         </div>
-        <span class="tile-arrow" id="portal-card-hint">들어갈게요 →</span>
+        <span class="tile-arrow" id="portal-card-hint">디스코드로 들어갈게요 →</span>
       </button>
-    </div>
+    </section>
   </main>
 
-  <div class="modal-backdrop" id="emp-modal">
+  <div class="modal-backdrop" id="discord-modal" role="dialog" aria-modal="true" aria-labelledby="discord-modal-title">
     <div class="modal-box">
-      <h3>사원번호 4자리를 알려주세요</h3>
-      <p class="modal-desc">한 번 입력하면 이 기기에서 바로 열려요.</p>
-      <input
-        type="password"
-        id="emp-code-input"
-        class="pin-input"
-        maxlength="4"
-        inputmode="numeric"
-        placeholder="••••"
-      />
+      <h3 id="discord-modal-title">디스코드로 로그인할까요?</h3>
+      <p class="modal-desc">사원으로 등록된 디스코드 계정으로 본인 확인 후 바로 입장해요.</p>
       <div class="modal-actions">
         <button type="button" class="btn btn-gray" style="flex: 1;" id="btn-close-modal">닫기</button>
-        <button type="button" class="btn btn-whale" style="flex: 2;" id="btn-verify-emp">등록할게요</button>
+        <button type="button" class="btn btn-discord" style="flex: 2;" id="btn-discord-login">디스코드 로그인</button>
       </div>
     </div>
   </div>
 
-  <script type="module">
-    import { supabase, ADMIN_CODES, showToast } from './js/supabase-client.js';
-
-    const STORAGE_KEY = 'samsan_emp_code';
-    const savedCode = localStorage.getItem(STORAGE_KEY);
-    const params = new URLSearchParams(window.location.search);
-
-    if (savedCode && !params.get('home')) {
-      window.location.replace('portal.html');
-    }
-
-    const modal = document.getElementById('emp-modal');
-    const codeInput = document.getElementById('emp-code-input');
-    const portalHint = document.getElementById('portal-card-hint');
-    const topNav = document.getElementById('top-nav-actions');
-
-    if (savedCode) {
-      portalHint.textContent = `${savedCode}번으로 열게요 →`;
-      if (ADMIN_CODES.includes(savedCode)) {
-        topNav.innerHTML = `<a href="admin.html" class="nav-chip primary">관리자 포털</a>`;
-      }
-    }
-
-    document.getElementById('btn-open-portal').addEventListener('click', () => {
-      if (savedCode) {
-        window.location.href = 'portal.html';
-        return;
-      }
-      modal.classList.add('open');
-      codeInput.value = '';
-      setTimeout(() => codeInput.focus(), 50);
-    });
-
-    document.getElementById('btn-close-modal').addEventListener('click', () => {
-      modal.classList.remove('open');
-    });
-
-    async function verifyAndSaveEmployee() {
-      const code = codeInput.value.trim();
-      if (!/^\d{4}$/.test(code)) {
-        showToast('사원번호 숫자 4자리를 입력해 주세요.');
-        return;
-      }
-
-      const { data: emp, error } = await supabase
-        .from('employees')
-        .select('*')
-        .eq('emp_code', code)
-        .single();
-
-      if (error || !emp) {
-        showToast('등록된 사원번호가 아니에요.');
-        return;
-      }
-
-      if (emp.status === 'resigned') {
-        showToast('퇴사 처리된 사원번호예요.');
-        return;
-      }
-
-      localStorage.setItem(STORAGE_KEY, emp.emp_code);
-      showToast(`${emp.name}님, 반가워요! 바로 이동할게요.`);
-      setTimeout(() => {
-        window.location.href = 'portal.html';
-      }, 350);
-    }
-
-    document.getElementById('btn-verify-emp').addEventListener('click', verifyAndSaveEmployee);
-    codeInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') verifyAndSaveEmployee();
-    });
-  </script>
+  <script type="module" src="js/index.js"></script>
 </body>
 </html>
