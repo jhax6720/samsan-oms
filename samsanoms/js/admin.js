@@ -1,19 +1,19 @@
 import {
   supabase,
-  ADMIN_CODES,
   POSITION_SALARIES,
+  escapeHtml,
+  startDiscordLogin,
   isProbationEmployee,
   calculatePay,
   getThirdSaturday,
   getKSTDateString,
   formatDateTime,
   formatMinutes,
-  runAutoMaintenance,
   writeAuditLog,
   showToast
 } from './supabase-client.js';
 
-let adminEmp = null;
+let adminUser = null;
 
 document.querySelectorAll('.seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -33,47 +33,64 @@ document.getElementById('f-emp-pos').addEventListener('change', (e) => {
   }
 });
 
-async function verifyAdminAccess(code) {
-  if (!ADMIN_CODES.includes(code)) return false;
+function showAdminGate({ title, desc, showLogin = false, showLogout = false }) {
+  document.getElementById('admin-main').style.display = 'none';
+  const gate = document.getElementById('admin-gate');
+  gate.style.display = 'block';
+  gate.innerHTML = `
+    <h1>${escapeHtml(title)}</h1>
+    <p>${escapeHtml(desc)}</p>
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      ${showLogin ? `<button type="button" class="btn btn-discord btn-full" id="btn-adm-discord">디스코드로 관리자 로그인</button>` : ''}
+      ${showLogout ? `<button type="button" class="btn btn-gray btn-full" id="btn-adm-switch">다른 계정으로 로그인</button>` : ''}
+      <a href="portal.html" class="btn btn-soft btn-full" style="text-decoration:none;">종사자 포털로 돌아갈게요</a>
+    </div>
+  `;
 
-  const { data: emp } = await supabase
-    .from('employees')
-    .select('*')
-    .eq('emp_code', code)
-    .single();
+  gate.querySelector('#btn-adm-discord')?.addEventListener('click', () => startDiscordLogin('admin.html'));
+  gate.querySelector('#btn-adm-switch')?.addEventListener('click', async () => {
+    await supabase.auth.signOut();
+    startDiscordLogin('admin.html');
+  });
+}
 
-  if (!emp) return false;
-  adminEmp = emp;
-  localStorage.setItem('samsan_emp_code', code);
+async function checkAdminSession() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) {
+    showAdminGate({
+      title: '관리자 포털 로그인',
+      desc: '관리자 권한이 있는 디스코드 계정으로 로그인해 주세요.',
+      showLogin: true
+    });
+    return;
+  }
 
-  document.getElementById('admin-badge').textContent = `${emp.name}`;
-  document.getElementById('admin-auth-modal').classList.remove('open');
+  const { data: status } = await supabase.rpc('rpc_get_auth_status');
+  if (!status?.registered || !status?.is_admin) {
+    showAdminGate({
+      title: '관리자 권한이 없어요',
+      desc: '지정된 관리자 계정만 들어올 수 있어요.',
+      showLogout: true
+    });
+    return;
+  }
+
+  adminUser = { discord_id: status.discord_id, name: status.name };
+  document.getElementById('admin-badge').textContent = status.name;
+  document.getElementById('admin-badge').className = 'badge badge-whale';
+  document.getElementById('btn-admin-logout').style.display = 'inline-flex';
+  document.getElementById('admin-gate').style.display = 'none';
   document.getElementById('admin-main').style.display = 'block';
   await loadAllAdminData();
-  return true;
 }
 
-async function initAdminPage() {
-  const saved = localStorage.getItem('samsan_emp_code');
-  if (saved && ADMIN_CODES.includes(saved)) {
-    const ok = await verifyAdminAccess(saved);
-    if (ok) return;
-  }
-  document.getElementById('admin-auth-modal').classList.add('open');
-}
-
-document.getElementById('btn-admin-verify').addEventListener('click', async () => {
-  const code = document.getElementById('admin-pin-input').value.trim();
-  const ok = await verifyAdminAccess(code);
-  if (!ok) showToast('권한이 없는 번호예요.');
-});
-
-document.getElementById('admin-pin-input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') document.getElementById('btn-admin-verify').click();
+document.getElementById('btn-admin-logout').addEventListener('click', async () => {
+  await supabase.auth.signOut();
+  window.location.href = 'index.html?home=1';
 });
 
 async function loadAllAdminData() {
-  await runAutoMaintenance();
+  await supabase.rpc('rpc_run_maintenance');
   await Promise.all([
     loadEmployees(),
     loadTrainings(),
@@ -89,16 +106,25 @@ async function loadEmployees() {
     .from('employees')
     .select('*')
     .order('status', { ascending: true })
-    .order('emp_code', { ascending: true });
+    .order('name', { ascending: true });
+
+  const list = emps || [];
 
   const statusBadge = {
     active: '<span class="badge badge-working">재직</span>',
     probation: '<span class="badge badge-warn">수습</span>',
+    leave: '<span class="badge badge-leave">휴직</span>',
     resigned: '<span class="badge badge-off">퇴사</span>'
   };
 
+  const adjSelect = document.getElementById('adj-emp-did');
+  adjSelect.innerHTML = list
+    .filter((e) => e.status !== 'resigned')
+    .map((e) => `<option value="${escapeHtml(e.discord_id)}">${escapeHtml(e.name)} (${escapeHtml(e.position)})</option>`)
+    .join('');
+
   const tbody = document.getElementById('adm-emp-tbody');
-  tbody.innerHTML = (emps || [])
+  tbody.innerHTML = list
     .map((e) => {
       const abMonths = e.abnormal_pay_months || 0;
       const abBadge =
@@ -110,16 +136,23 @@ async function loadEmployees() {
 
       return `
         <tr>
-          <td><strong>${e.emp_code}</strong></td>
-          <td>${e.name} ${e.nickname && e.nickname !== e.name ? `(${e.nickname})` : ''}</td>
-          <td>${e.position}</td>
-          <td>${e.assigned_route} · ${e.department || '-'}</td>
-          <td>${statusBadge[e.status] || e.status}</td>
-          <td><strong>${e.monthly_trips || 0}탕</strong></td>
+          <td>
+            <strong>${escapeHtml(e.name)}</strong>
+            ${e.is_admin ? '<span class="badge badge-whale" style="margin-left:4px;">관리자</span>' : ''}
+          </td>
+          <td style="font-family:monospace; font-size:12.5px; color:var(--text-2);">${escapeHtml(e.discord_id)}</td>
+          <td>${escapeHtml(e.position)}</td>
+          <td>${escapeHtml(e.assigned_route)} · ${escapeHtml(e.department || '-')}</td>
+          <td>${statusBadge[e.status] || escapeHtml(e.status)}</td>
+          <td><strong>${escapeHtml(e.monthly_trips || 0)}탕</strong></td>
           <td>${abBadge}</td>
           <td style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-soft btn-sm" data-fill-emp="${e.emp_code}">수정</button>
-            ${e.status !== 'resigned' ? `<button type="button" class="btn btn-gray btn-sm" data-resign-emp="${e.emp_code}">퇴사</button>` : ''}
+            <button type="button" class="btn btn-soft btn-sm" data-fill-emp="${escapeHtml(e.discord_id)}">수정</button>
+            ${
+              e.status !== 'resigned' && e.discord_id !== adminUser.discord_id
+                ? `<button type="button" class="btn btn-gray btn-sm" data-resign-emp="${escapeHtml(e.discord_id)}">퇴사</button>`
+                : ''
+            }
           </td>
         </tr>
       `;
@@ -128,29 +161,31 @@ async function loadEmployees() {
 
   tbody.querySelectorAll('[data-fill-emp]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const target = emps.find((x) => x.emp_code === btn.dataset.fillEmp);
+      const target = list.find((x) => x.discord_id === btn.dataset.fillEmp);
       if (!target) return;
-      document.getElementById('f-emp-code').value = target.emp_code;
+      document.getElementById('f-emp-did').value = target.discord_id;
       document.getElementById('f-emp-name').value = target.name;
-      document.getElementById('f-emp-nick').value = target.nickname || '';
       document.getElementById('f-emp-pos').value = target.position;
       document.getElementById('f-emp-route').value = target.assigned_route;
       document.getElementById('f-emp-dept').value = target.department || '운수부';
-      document.getElementById('f-emp-status').value = target.status;
+      document.getElementById('f-emp-status').value = target.status === 'resigned' ? 'active' : target.status;
+      document.getElementById('f-emp-admin').value = target.is_admin ? 'true' : 'false';
       showToast(`${target.name}님 정보를 불러왔어요.`);
     });
   });
 
   tbody.querySelectorAll('[data-resign-emp]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const code = btn.dataset.resignEmp;
-      if (!confirm(`${code}번 사원을 퇴사 처리할까요?`)) return;
+      const did = btn.dataset.resignEmp;
+      const target = list.find((x) => x.discord_id === did);
+      if (!confirm(`${target?.name || did} 사원을 퇴사 처리할까요?`)) return;
+
       await supabase
         .from('employees')
-        .update({ status: 'resigned', resigned_at: getKSTDateString() })
-        .eq('emp_code', code);
+        .update({ status: 'resigned', is_admin: false, resigned_at: getKSTDateString() })
+        .eq('discord_id', did);
 
-      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '사원관리', '퇴사 처리', `사번 ${code}`);
+      await writeAuditLog(adminUser.discord_id, adminUser.name, '사원관리', '퇴사 처리', `${target?.name || ''} (${did})`);
       showToast('퇴사 처리했어요.');
       await loadAllAdminData();
     });
@@ -158,30 +193,37 @@ async function loadEmployees() {
 }
 
 document.getElementById('btn-save-emp').addEventListener('click', async () => {
-  const emp_code = document.getElementById('f-emp-code').value.trim();
+  const discord_id = document.getElementById('f-emp-did').value.trim();
   const name = document.getElementById('f-emp-name').value.trim();
-  const nickname = document.getElementById('f-emp-nick').value.trim() || name;
   const position = document.getElementById('f-emp-pos').value;
   const assigned_route = document.getElementById('f-emp-route').value;
   const department = document.getElementById('f-emp-dept').value.trim() || '운수부';
   const status = document.getElementById('f-emp-status').value;
+  const is_admin = document.getElementById('f-emp-admin').value === 'true';
   const base_salary = POSITION_SALARIES[position] ?? 20000;
 
-  if (!/^\d{4}$/.test(emp_code) || !name) {
-    showToast('사원번호 4자리와 이름을 입력해 주세요.');
+  if (!/^\d{17,20}$/.test(discord_id)) {
+    showToast('디스코드 아이디(17~20자리 숫자)를 정확히 입력해 주세요.');
+    return;
+  }
+  if (!name) {
+    showToast('사원명을 입력해 주세요.');
+    return;
+  }
+  if (discord_id === adminUser.discord_id && !is_admin) {
+    showToast('본인의 관리자 권한은 해제할 수 없어요.');
     return;
   }
 
   const { error } = await supabase.from('employees').upsert({
-    emp_code,
+    discord_id,
     name,
-    nickname,
     position,
     assigned_route,
     department,
     status,
     base_salary,
-    is_admin: ADMIN_CODES.includes(emp_code),
+    is_admin,
     updated_at: new Date().toISOString()
   });
 
@@ -191,22 +233,30 @@ document.getElementById('btn-save-emp').addEventListener('click', async () => {
   }
 
   if (position === '수습사원' || status === 'probation') {
-    await supabase.from('employee_trainings').upsert({ emp_code }, { onConflict: 'emp_code', ignoreDuplicates: true });
+    await supabase
+      .from('employee_trainings')
+      .upsert({ discord_id }, { onConflict: 'discord_id', ignoreDuplicates: true });
   }
 
-  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '사원관리', '사원 저장', `${name}(${emp_code}) / ${position}`);
+  await writeAuditLog(
+    adminUser.discord_id,
+    adminUser.name,
+    '사원관리',
+    '사원 등록/수정',
+    `${name} (${discord_id}) / ${position} / ${status}`
+  );
   showToast(`${name}님 정보를 저장했어요.`);
   await loadAllAdminData();
 });
 
 async function loadTrainings() {
   const [{ data: emps }, { data: trainings }] = await Promise.all([
-    supabase.from('employees').select('*').neq('status', 'resigned').order('emp_code'),
+    supabase.from('employees').select('*').neq('status', 'resigned').order('name'),
     supabase.from('employee_trainings').select('*')
   ]);
 
   const trainees = (emps || []).filter((e) => isProbationEmployee(e));
-  const eduMap = new Map((trainings || []).map((t) => [t.emp_code, t]));
+  const eduMap = new Map((trainings || []).map((t) => [t.discord_id, t]));
   const box = document.getElementById('adm-edu-list');
 
   if (trainees.length === 0) {
@@ -216,7 +266,7 @@ async function loadTrainings() {
 
   box.innerHTML = trainees
     .map((e) => {
-      const tr = eduMap.get(e.emp_code) || {
+      const tr = eduMap.get(e.discord_id) || {
         route_edu_status: 'pending',
         route_edu_date: '',
         route_edu_instructor: '',
@@ -227,18 +277,19 @@ async function loadTrainings() {
         practice_note: ''
       };
       const allDone = tr.route_edu_status === 'completed' && tr.practice_status === 'completed';
+      const did = escapeHtml(e.discord_id);
 
       return `
         <div style="border:1.5px solid var(--line); border-radius:18px; padding:20px; margin-bottom:14px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:16px;">
             <div style="display:flex; align-items:center; gap:8px;">
-              <strong style="font-size:17px;">${e.name} (${e.emp_code})</strong>
+              <strong style="font-size:17px;">${escapeHtml(e.name)}</strong>
               <span class="badge badge-warn">수습사원</span>
-              <span style="font-size:13.5px; color:var(--text-3);">${e.assigned_route}</span>
+              <span style="font-size:13.5px; color:var(--text-3);">${escapeHtml(e.assigned_route)}</span>
             </div>
             <div style="display:flex; gap:6px;">
-              <button type="button" class="btn btn-whale btn-sm" data-save-edu="${e.emp_code}">교육정보 저장</button>
-              <button type="button" class="btn ${allDone ? 'btn-soft' : 'btn-gray'} btn-sm" data-promote-emp="${e.emp_code}">
+              <button type="button" class="btn btn-whale btn-sm" data-save-edu="${did}">교육정보 저장</button>
+              <button type="button" class="btn ${allDone ? 'btn-soft' : 'btn-gray'} btn-sm" data-promote-emp="${did}">
                 사원 승급할게요
               </button>
             </div>
@@ -247,7 +298,7 @@ async function loadTrainings() {
           <div class="form-grid" style="margin-bottom:14px;">
             <div class="field">
               <label>1단계 · 노선교육 상태</label>
-              <select id="edu-r-st-${e.emp_code}">
+              <select id="edu-r-st-${did}">
                 <option value="pending" ${tr.route_edu_status === 'pending' ? 'selected' : ''}>대기</option>
                 <option value="in_progress" ${tr.route_edu_status === 'in_progress' ? 'selected' : ''}>진행 중</option>
                 <option value="completed" ${tr.route_edu_status === 'completed' ? 'selected' : ''}>이수 완료</option>
@@ -255,22 +306,22 @@ async function loadTrainings() {
             </div>
             <div class="field">
               <label>노선교육 일정</label>
-              <input type="text" id="edu-r-dt-${e.emp_code}" value="${tr.route_edu_date || ''}" placeholder="예: 12/10 20:00" />
+              <input type="text" id="edu-r-dt-${did}" value="${escapeHtml(tr.route_edu_date || '')}" placeholder="예: 12/10 20:00" />
             </div>
             <div class="field">
               <label>노선교육 담당자</label>
-              <input type="text" id="edu-r-ins-${e.emp_code}" value="${tr.route_edu_instructor || ''}" placeholder="교육관 이름" />
+              <input type="text" id="edu-r-ins-${did}" value="${escapeHtml(tr.route_edu_instructor || '')}" placeholder="교육관 이름" />
             </div>
             <div class="field">
               <label>노선교육 안내 · 메모</label>
-              <input type="text" id="edu-r-note-${e.emp_code}" value="${tr.route_edu_note || ''}" placeholder="수습사원에게 보일 안내" />
+              <input type="text" id="edu-r-note-${did}" value="${escapeHtml(tr.route_edu_note || '')}" placeholder="수습사원에게 보일 안내" />
             </div>
           </div>
 
           <div class="form-grid">
             <div class="field">
               <label>2단계 · 운행실습 상태</label>
-              <select id="edu-p-st-${e.emp_code}">
+              <select id="edu-p-st-${did}">
                 <option value="pending" ${tr.practice_status === 'pending' ? 'selected' : ''}>대기</option>
                 <option value="in_progress" ${tr.practice_status === 'in_progress' ? 'selected' : ''}>진행 중</option>
                 <option value="completed" ${tr.practice_status === 'completed' ? 'selected' : ''}>이수 완료</option>
@@ -278,15 +329,15 @@ async function loadTrainings() {
             </div>
             <div class="field">
               <label>운행실습 일정</label>
-              <input type="text" id="edu-p-dt-${e.emp_code}" value="${tr.practice_date || ''}" placeholder="예: 12/12 21:00" />
+              <input type="text" id="edu-p-dt-${did}" value="${escapeHtml(tr.practice_date || '')}" placeholder="예: 12/12 21:00" />
             </div>
             <div class="field">
               <label>운행실습 담당자</label>
-              <input type="text" id="edu-p-ins-${e.emp_code}" value="${tr.practice_instructor || ''}" placeholder="교육관 이름" />
+              <input type="text" id="edu-p-ins-${did}" value="${escapeHtml(tr.practice_instructor || '')}" placeholder="교육관 이름" />
             </div>
             <div class="field">
               <label>운행실습 안내 · 평가</label>
-              <input type="text" id="edu-p-note-${e.emp_code}" value="${tr.practice_note || ''}" placeholder="실습 노선 및 피드백" />
+              <input type="text" id="edu-p-note-${did}" value="${escapeHtml(tr.practice_note || '')}" placeholder="실습 노선 및 피드백" />
             </div>
           </div>
         </div>
@@ -296,17 +347,17 @@ async function loadTrainings() {
 
   box.querySelectorAll('[data-save-edu]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const code = btn.dataset.saveEdu;
+      const did = btn.dataset.saveEdu;
       const payload = {
-        emp_code: code,
-        route_edu_status: document.getElementById(`edu-r-st-${code}`).value,
-        route_edu_date: document.getElementById(`edu-r-dt-${code}`).value.trim(),
-        route_edu_instructor: document.getElementById(`edu-r-ins-${code}`).value.trim(),
-        route_edu_note: document.getElementById(`edu-r-note-${code}`).value.trim(),
-        practice_status: document.getElementById(`edu-p-st-${code}`).value,
-        practice_date: document.getElementById(`edu-p-dt-${code}`).value.trim(),
-        practice_instructor: document.getElementById(`edu-p-ins-${code}`).value.trim(),
-        practice_note: document.getElementById(`edu-p-note-${code}`).value.trim(),
+        discord_id: did,
+        route_edu_status: document.getElementById(`edu-r-st-${did}`).value,
+        route_edu_date: document.getElementById(`edu-r-dt-${did}`).value.trim(),
+        route_edu_instructor: document.getElementById(`edu-r-ins-${did}`).value.trim(),
+        route_edu_note: document.getElementById(`edu-r-note-${did}`).value.trim(),
+        practice_status: document.getElementById(`edu-p-st-${did}`).value,
+        practice_date: document.getElementById(`edu-p-dt-${did}`).value.trim(),
+        practice_instructor: document.getElementById(`edu-p-ins-${did}`).value.trim(),
+        practice_note: document.getElementById(`edu-p-note-${did}`).value.trim(),
         updated_at: new Date().toISOString()
       };
 
@@ -316,7 +367,7 @@ async function loadTrainings() {
         return;
       }
 
-      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '교육관리', '수습 교육정보 갱신', `사번 ${code}`);
+      await writeAuditLog(adminUser.discord_id, adminUser.name, '교육관리', '수습 교육정보 갱신', did);
       showToast('교육정보를 저장했어요.');
       await loadTrainings();
     });
@@ -324,8 +375,8 @@ async function loadTrainings() {
 
   box.querySelectorAll('[data-promote-emp]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const code = btn.dataset.promoteEmp;
-      if (!confirm(`${code}번 수습사원을 정규 '사원' 직급으로 승급할까요?`)) return;
+      const did = btn.dataset.promoteEmp;
+      if (!confirm("이 수습사원을 정규 '사원' 직급으로 승급할까요?")) return;
 
       await supabase
         .from('employees')
@@ -335,9 +386,9 @@ async function loadTrainings() {
           base_salary: POSITION_SALARIES['사원'],
           updated_at: new Date().toISOString()
         })
-        .eq('emp_code', code);
+        .eq('discord_id', did);
 
-      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '교육관리', '정규 사원 승급', `사번 ${code}`);
+      await writeAuditLog(adminUser.discord_id, adminUser.name, '교육관리', '정규 사원 승급', did);
       showToast('정규 사원으로 승급했어요!');
       await loadAllAdminData();
     });
@@ -359,10 +410,10 @@ async function loadWorkingAndTimetables() {
         (w) => `
         <div class="list-item">
           <div>
-            <strong>${w.employees?.name || w.emp_code} (${w.emp_code})</strong>
-            <div style="font-size:13px; color:var(--text-3);">${formatDateTime(w.clock_in)} 출근 · ${w.session_no}차</div>
+            <strong>${escapeHtml(w.employees?.name || '사원')}</strong>
+            <div style="font-size:13px; color:var(--text-3);">${escapeHtml(formatDateTime(w.clock_in))} 출근 · ${escapeHtml(w.session_no)}차</div>
           </div>
-          <button type="button" class="btn btn-danger btn-sm" data-force-out="${w.id}">강제 퇴근</button>
+          <button type="button" class="btn btn-danger btn-sm" data-force-out="${escapeHtml(w.id)}">강제 퇴근</button>
         </div>
       `
       )
@@ -378,7 +429,7 @@ async function loadWorkingAndTimetables() {
         await supabase
           .from('dispatches')
           .update({ status: 'expired', expired_reason: '강제 퇴근 정리' })
-          .eq('emp_code', sess.emp_code)
+          .eq('discord_id', sess.discord_id)
           .eq('status', 'active');
 
         await supabase
@@ -388,11 +439,11 @@ async function loadWorkingAndTimetables() {
             status: 'completed',
             work_minutes: mins,
             is_forced_out: true,
-            forced_by: adminEmp.name
+            forced_by: adminUser.name
           })
           .eq('id', sess.id);
 
-        await writeAuditLog(adminEmp.emp_code, adminEmp.name, '근태관리', '강제 퇴근', `사번 ${sess.emp_code}`);
+        await writeAuditLog(adminUser.discord_id, adminUser.name, '근태관리', '강제 퇴근', sess.employees?.name || sess.discord_id);
         showToast('강제 퇴근 처리했어요.');
         await loadAllAdminData();
       });
@@ -408,11 +459,11 @@ async function loadWorkingAndTimetables() {
           ${(tts || [])
             .map(
               (t) => `<tr>
-                <td><strong>${t.route_no}</strong></td>
-                <td>${t.direction}</td>
+                <td><strong>${escapeHtml(t.route_no)}</strong></td>
+                <td>${escapeHtml(t.direction)}</td>
                 <td>${t.is_active ? '<span class="badge badge-working">운영</span>' : '<span class="badge badge-danger">폐지</span>'}</td>
-                <td><input type="text" id="tt-mins-${t.id}" value="${(t.minutes_list || []).join(', ')}" ${!t.is_active ? 'disabled' : ''} /></td>
-                <td>${t.is_active ? `<button type="button" class="btn btn-soft btn-sm" data-save-tt="${t.id}">수정</button>` : '-'}</td>
+                <td><input type="text" id="tt-mins-${escapeHtml(t.id)}" value="${escapeHtml((t.minutes_list || []).join(', '))}" ${!t.is_active ? 'disabled' : ''} /></td>
+                <td>${t.is_active ? `<button type="button" class="btn btn-soft btn-sm" data-save-tt="${escapeHtml(t.id)}">수정</button>` : '-'}</td>
               </tr>`
             )
             .join('')}
@@ -431,37 +482,36 @@ async function loadWorkingAndTimetables() {
         .filter((n) => !Number.isNaN(n) && n >= 0 && n <= 59);
 
       await supabase.from('route_timetables').update({ minutes_list: arr }).eq('id', id);
-      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '배차관리', '시간표 변경', `ID:${id} -> [${arr.join(',')}]`);
+      await writeAuditLog(adminUser.discord_id, adminUser.name, '배차관리', '시간표 변경', `ID:${id} -> [${arr.join(',')}]`);
       showToast('시간표를 저장했어요.');
     });
   });
 }
 
 document.getElementById('btn-apply-adjust').addEventListener('click', async () => {
-  const code = document.getElementById('adj-emp-code').value.trim();
+  const did = document.getElementById('adj-emp-did').value;
   const tripsVal = document.getElementById('adj-trips').value;
   const minsVal = document.getElementById('adj-minutes').value;
 
-  if (!/^\d{4}$/.test(code)) {
-    showToast('사원번호 4자리를 입력해 주세요.');
+  if (!did) {
+    showToast('대상 사원을 선택해 주세요.');
     return;
   }
 
   const updateObj = {};
-  if (tripsVal !== '') updateObj.monthly_trips = Number(tripsVal);
-  if (minsVal !== '') updateObj.total_work_minutes = Number(minsVal);
+  if (tripsVal !== '') updateObj.monthly_trips = Math.max(0, Number(tripsVal));
+  if (minsVal !== '') updateObj.total_work_minutes = Math.max(0, Number(minsVal));
   if (Object.keys(updateObj).length === 0) {
     showToast('바꿀 값을 입력해 주세요.');
     return;
   }
 
-  await supabase.from('employees').update(updateObj).eq('emp_code', code);
-  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '근태관리', '기록 보정', `사번 ${code}: ${JSON.stringify(updateObj)}`);
+  await supabase.from('employees').update(updateObj).eq('discord_id', did);
+  await writeAuditLog(adminUser.discord_id, adminUser.name, '근태관리', '기록 보정', `${did}: ${JSON.stringify(updateObj)}`);
   showToast('보정을 반영했어요.');
   await loadAllAdminData();
 });
 
-// 급여정산 (1~9탕 10%~90% 비례지급 + 사장 재량 예외 정상지급)
 async function loadPayroll() {
   const { data: period } = await supabase
     .from('settlement_periods')
@@ -479,7 +529,7 @@ async function loadPayroll() {
     .from('employees')
     .select('*')
     .neq('status', 'resigned')
-    .order('emp_code', { ascending: true });
+    .order('name', { ascending: true });
 
   for (const e of emps || []) {
     const trips = e.monthly_trips || 0;
@@ -488,7 +538,7 @@ async function loadPayroll() {
       .from('payroll_records')
       .select('*')
       .eq('period_id', period.id)
-      .eq('emp_code', e.emp_code)
+      .eq('discord_id', e.discord_id)
       .maybeSingle();
 
     const isException = Boolean(existingRec?.is_exception_full_pay);
@@ -501,7 +551,7 @@ async function loadPayroll() {
     await supabase.from('payroll_records').upsert(
       {
         period_id: period.id,
-        emp_code: e.emp_code,
+        discord_id: e.discord_id,
         emp_name: e.name,
         position: e.position,
         emp_status: e.status,
@@ -514,7 +564,7 @@ async function loadPayroll() {
         global_bonus: globBonus,
         total_pay: totalPay
       },
-      { onConflict: 'period_id,emp_code' }
+      { onConflict: 'period_id,discord_id' }
     );
   }
 
@@ -522,7 +572,7 @@ async function loadPayroll() {
     .from('payroll_records')
     .select('*')
     .eq('period_id', period.id)
-    .order('emp_code', { ascending: true });
+    .order('emp_name', { ascending: true });
 
   const normalList = (recs || []).filter((r) => r.pay_rate === 100);
   const totalScheduled = (recs || []).reduce((acc, r) => acc + (r.total_pay || 0), 0);
@@ -544,9 +594,12 @@ async function loadPayroll() {
 
       return `
         <tr>
-          <td><strong>${r.emp_name}</strong> (${r.emp_code})</td>
-          <td>${r.position}</td>
-          <td><strong>${r.completed_trips}탕</strong></td>
+          <td>
+            <strong>${escapeHtml(r.emp_name)}</strong>
+            ${r.emp_status === 'leave' ? '<span class="badge badge-leave" style="margin-left:4px;">휴직</span>' : ''}
+          </td>
+          <td>${escapeHtml(r.position)}</td>
+          <td><strong>${escapeHtml(r.completed_trips)}탕</strong></td>
           <td>${rateBadge}</td>
           <td>${r.base_salary.toLocaleString()}원</td>
           <td>${(r.individual_bonus + r.global_bonus).toLocaleString()}원</td>
@@ -555,11 +608,11 @@ async function loadPayroll() {
           <td style="display:flex; gap:6px; flex-wrap:wrap;">
             ${
               r.completed_trips < 10
-                ? `<button type="button" class="btn btn-gray btn-sm" data-toggle-exc="${r.id}" data-cur-exc="${r.is_exception_full_pay ? '1' : '0'}">${r.is_exception_full_pay ? '예외해제' : '예외정상'}</button>`
+                ? `<button type="button" class="btn btn-gray btn-sm" data-toggle-exc="${escapeHtml(r.id)}" data-cur-exc="${r.is_exception_full_pay ? '1' : '0'}">${r.is_exception_full_pay ? '예외해제' : '예외정상'}</button>`
                 : ''
             }
-            <button type="button" class="btn btn-soft btn-sm" data-ind-bonus="${r.id}">추가수당</button>
-            ${!r.is_received && r.total_pay > 0 ? `<button type="button" class="btn btn-whale btn-sm" data-mark-paid="${r.id}">수령완료</button>` : ''}
+            <button type="button" class="btn btn-soft btn-sm" data-ind-bonus="${escapeHtml(r.id)}">추가수당</button>
+            ${!r.is_received && r.total_pay > 0 ? `<button type="button" class="btn btn-whale btn-sm" data-mark-paid="${escapeHtml(r.id)}">수령완료</button>` : ''}
           </td>
         </tr>
       `;
@@ -569,11 +622,8 @@ async function loadPayroll() {
   tbody.querySelectorAll('[data-toggle-exc]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const next = btn.dataset.curExc !== '1';
-      await supabase
-        .from('payroll_records')
-        .update({ is_exception_full_pay: next })
-        .eq('id', btn.dataset.toggleExc);
-      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', next ? '예외 정상지급 적용' : '예외 정상지급 해제', `ID:${btn.dataset.toggleExc}`);
+      await supabase.from('payroll_records').update({ is_exception_full_pay: next }).eq('id', btn.dataset.toggleExc);
+      await writeAuditLog(adminUser.discord_id, adminUser.name, '급여정산', next ? '예외 정상지급 적용' : '예외 정상지급 해제', `ID:${btn.dataset.toggleExc}`);
       showToast(next ? '사장 재량 예외 정상지급으로 바꿨어요.' : '예외 정상지급을 해제했어요.');
       await loadPayroll();
     });
@@ -585,7 +635,7 @@ async function loadPayroll() {
       if (val === null) return;
       const bonus = Math.max(0, Number(val) || 0);
       await supabase.from('payroll_records').update({ individual_bonus: bonus }).eq('id', btn.dataset.indBonus);
-      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', '추가수당 설정', `${bonus}원`);
+      await writeAuditLog(adminUser.discord_id, adminUser.name, '급여정산', '추가수당 설정', `${bonus}원`);
       showToast('추가수당을 반영했어요.');
       await loadPayroll();
     });
@@ -595,14 +645,10 @@ async function loadPayroll() {
     btn.addEventListener('click', async () => {
       await supabase
         .from('payroll_records')
-        .update({
-          is_received: true,
-          received_at: new Date().toISOString(),
-          received_by: adminEmp.name
-        })
+        .update({ is_received: true, received_at: new Date().toISOString(), received_by: adminUser.name })
         .eq('id', btn.dataset.markPaid);
 
-      await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', '수령 완료', `ID:${btn.dataset.markPaid}`);
+      await writeAuditLog(adminUser.discord_id, adminUser.name, '급여정산', '수령 완료', `ID:${btn.dataset.markPaid}`);
       showToast('수령 완료 처리했어요.');
       await loadPayroll();
     });
@@ -614,7 +660,7 @@ document.getElementById('btn-set-global-bonus').addEventListener('click', async 
   if (val === null) return;
   const bonus = Math.max(0, Number(val) || 0);
   await supabase.from('settlement_periods').update({ global_bonus: bonus }).eq('status', 'open');
-  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', '전체 보너스', `${bonus}원`);
+  await writeAuditLog(adminUser.discord_id, adminUser.name, '급여정산', '전체 보너스', `${bonus}원`);
   showToast('전체 보너스를 반영했어요.');
   await loadPayroll();
 });
@@ -623,7 +669,7 @@ document.getElementById('btn-reset-bonus').addEventListener('click', async () =>
   if (!confirm('보너스를 모두 0원으로 초기화할까요?')) return;
   await supabase.from('settlement_periods').update({ global_bonus: 0 }).eq('status', 'open');
   await supabase.from('payroll_records').update({ individual_bonus: 0, global_bonus: 0 }).gt('id', 0);
-  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', '보너스 초기화', '0원');
+  await writeAuditLog(adminUser.discord_id, adminUser.name, '급여정산', '보너스 초기화', '0원');
   showToast('보너스를 초기화했어요.');
   await loadPayroll();
 });
@@ -640,37 +686,29 @@ document.getElementById('btn-confirm-payroll').addEventListener('click', async (
     .single();
 
   if (openPeriod) {
-    // 비정상 월급 수령 개월수 자동 갱신 (100% 미만 시 +1, 정상지급 시 0 초기화)
     const { data: recs } = await supabase
       .from('payroll_records')
-      .select('emp_code, pay_rate')
+      .select('discord_id, pay_rate, emp_status')
       .eq('period_id', openPeriod.id);
 
     for (const r of recs || []) {
+      if (r.emp_status === 'leave') continue;
       const { data: cur } = await supabase
         .from('employees')
         .select('abnormal_pay_months')
-        .eq('emp_code', r.emp_code)
+        .eq('discord_id', r.discord_id)
         .single();
 
       const nextAbnormal = r.pay_rate < 100 ? (cur?.abnormal_pay_months || 0) + 1 : 0;
-      await supabase
-        .from('employees')
-        .update({ abnormal_pay_months: nextAbnormal })
-        .eq('emp_code', r.emp_code);
+      await supabase.from('employees').update({ abnormal_pay_months: nextAbnormal }).eq('discord_id', r.discord_id);
     }
 
     await supabase
       .from('settlement_periods')
-      .update({
-        status: 'confirmed',
-        confirmed_at: new Date().toISOString(),
-        confirmed_by: adminEmp.name
-      })
+      .update({ status: 'confirmed', confirmed_at: new Date().toISOString(), confirmed_by: adminUser.name })
       .eq('id', openPeriod.id);
   }
 
-  // 다음 달 셋째주 토요일을 지급일로 새 정산기간 생성
   const now = new Date();
   const nextMonthDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   const nextYear = nextMonthDate.getFullYear();
@@ -685,8 +723,8 @@ document.getElementById('btn-confirm-payroll').addEventListener('click', async (
     status: 'open'
   });
 
-  await supabase.from('employees').update({ monthly_trips: 0 }).neq('emp_code', '');
-  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '급여정산', '정산 확정', `다음 지급일 ${nextPayDate}`);
+  await supabase.from('employees').update({ monthly_trips: 0 }).neq('discord_id', '');
+  await writeAuditLog(adminUser.discord_id, adminUser.name, '급여정산', '정산 확정', `다음 지급일 ${nextPayDate}`);
   showToast('정산을 확정했어요.');
   await loadAllAdminData();
 });
@@ -694,7 +732,7 @@ document.getElementById('btn-confirm-payroll').addEventListener('click', async (
 async function loadDailySummary() {
   const today = getKSTDateString();
   const [{ data: emps }, { data: sessions }, { data: roundTrips }] = await Promise.all([
-    supabase.from('employees').select('*').neq('status', 'resigned').order('emp_code'),
+    supabase.from('employees').select('*').neq('status', 'resigned').order('name'),
     supabase.from('attendance_sessions').select('*').eq('work_date', today),
     supabase.from('round_trips').select('*').eq('work_date', today)
   ]);
@@ -706,10 +744,14 @@ async function loadDailySummary() {
   let offCnt = 0;
 
   const rows = (emps || []).map((e) => {
-    const mySess = (sessions || []).filter((s) => s.emp_code === e.emp_code);
+    const mySess = (sessions || []).filter((s) => s.discord_id === e.discord_id);
     const isWorking = mySess.some((s) => s.status === 'working');
     let statusHtml = '<span class="badge badge-off">미근무</span>';
-    if (isWorking) {
+
+    if (e.status === 'leave') {
+      offCnt++;
+      statusHtml = '<span class="badge badge-leave">휴직</span>';
+    } else if (isWorking) {
       workingCnt++;
       statusHtml = '<span class="badge badge-working">출근 중</span>';
     } else if (mySess.length > 0) {
@@ -720,16 +762,16 @@ async function loadDailySummary() {
     }
 
     const mins = mySess.reduce((acc, s) => acc + (s.work_minutes || 0), 0);
-    const trips = (roundTrips || []).filter((r) => r.emp_code === e.emp_code).length;
+    const trips = (roundTrips || []).filter((r) => r.discord_id === e.discord_id).length;
 
     return `
       <tr>
-        <td>${e.emp_code}</td>
-        <td><strong>${e.name}</strong></td>
-        <td>${e.assigned_route}</td>
+        <td><strong>${escapeHtml(e.name)}</strong></td>
+        <td>${escapeHtml(e.position)}</td>
+        <td>${escapeHtml(e.assigned_route)}</td>
         <td>${statusHtml}</td>
-        <td>${formatMinutes(mins)}</td>
-        <td><strong>${trips}탕</strong></td>
+        <td>${escapeHtml(formatMinutes(mins))}</td>
+        <td><strong>${escapeHtml(trips)}탕</strong></td>
       </tr>
     `;
   });
@@ -754,7 +796,7 @@ async function loadDailySummary() {
 
 document.getElementById('btn-run-daily-agg').addEventListener('click', async () => {
   await loadDailySummary();
-  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '운영현황', '일일 집계 갱신', getKSTDateString());
+  await writeAuditLog(adminUser.discord_id, adminUser.name, '운영현황', '일일 집계 갱신', getKSTDateString());
   showToast('오늘 현황을 갱신했어요.');
 });
 
@@ -771,12 +813,12 @@ async function loadLogsAndReports() {
           ${reports
             .map(
               (r) => `<tr>
-                <td>${r.work_date} (${r.session_no}차)</td>
-                <td>${r.emp_name}</td>
-                <td>${formatMinutes(r.work_minutes)}</td>
-                <td>${r.session_trips}탕</td>
+                <td>${escapeHtml(r.work_date)} (${escapeHtml(r.session_no)}차)</td>
+                <td>${escapeHtml(r.emp_name)}</td>
+                <td>${escapeHtml(formatMinutes(r.work_minutes))}</td>
+                <td>${escapeHtml(r.session_trips)}탕</td>
                 <td>${r.has_accident ? '<span class="badge badge-danger">사고</span>' : '정상'}</td>
-                <td>${r.special_notes || '-'}</td>
+                <td>${escapeHtml(r.special_notes || '-')}</td>
               </tr>`
             )
             .join('')}
@@ -786,11 +828,11 @@ async function loadLogsAndReports() {
     .map(
       (l) => `
       <tr>
-        <td>${formatDateTime(l.created_at)}</td>
-        <td>${l.actor_name}</td>
-        <td><span class="badge badge-whale">${l.category}</span></td>
-        <td><strong>${l.action}</strong></td>
-        <td>${l.details || '-'}</td>
+        <td>${escapeHtml(formatDateTime(l.created_at))}</td>
+        <td>${escapeHtml(l.actor_name || '-')}</td>
+        <td><span class="badge badge-whale">${escapeHtml(l.category)}</span></td>
+        <td><strong>${escapeHtml(l.action)}</strong></td>
+        <td>${escapeHtml(l.details || '-')}</td>
       </tr>
     `
     )
@@ -823,8 +865,14 @@ document.getElementById('btn-export-backup').addEventListener('click', async () 
   a.download = `samsan_backup_${getKSTDateString()}.json`;
   a.click();
 
-  await writeAuditLog(adminEmp.emp_code, adminEmp.name, '시스템', '데이터 백업', a.download);
+  await writeAuditLog(adminUser.discord_id, adminUser.name, '시스템', '데이터 백업', a.download);
   showToast('백업 파일을 내려받았어요.');
 });
 
-initAdminPage();
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+    checkAdminSession();
+  }
+});
+
+checkAdminSession();
