@@ -5,6 +5,8 @@
   --whale-hover: #142D56;
   --whale-soft: #EEF3FA;
   --whale-tint: #DCE6F5;
+  --discord: #5865F2;
+  --discord-hover: #4752C4;
 
   --bg: #F2F4F6;
   --surface: #FFFFFF;
@@ -24,6 +26,8 @@
   --red-tx: #D32F2F;
   --amber-bg: #FFF6E5;
   --amber-tx: #B26A00;
+  --purple-bg: #F3E8FF;
+  --purple-tx: #6B21A8;
 
   --r-xl: 24px;
   --r-lg: 18px;
@@ -52,9 +56,9 @@ body {
   z-index: 100;
   height: 62px;
   padding: 0 20px;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(229, 232, 235, 0.7);
+  border-bottom: 1px solid rgba(229, 232, 235, 0.75);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -114,7 +118,7 @@ body {
 }
 
 .container.wide {
-  max-width: 1160px;
+  max-width: 1180px;
 }
 
 @keyframes fadeUp {
@@ -214,6 +218,44 @@ body {
   color: var(--whale);
 }
 
+.auth-gate {
+  max-width: 420px;
+  margin: 64px auto;
+  background: var(--surface);
+  border-radius: var(--r-xl);
+  padding: 34px 28px;
+  text-align: center;
+  box-shadow: 0 10px 32px rgba(25, 31, 40, 0.06);
+}
+
+.auth-gate h1 {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  margin-bottom: 8px;
+}
+
+.auth-gate p {
+  font-size: 14.5px;
+  color: var(--text-2);
+  margin-bottom: 22px;
+}
+
+.id-copy-box {
+  background: var(--bg);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--whale);
+}
+
 .card {
   background: var(--surface);
   border-radius: var(--r-xl);
@@ -238,7 +280,6 @@ body {
   color: var(--text-1);
 }
 
-/* 프로필 아바타 */
 .avatar {
   width: 44px;
   height: 44px;
@@ -280,7 +321,6 @@ body {
   border: 2px solid #FFFFFF;
 }
 
-/* 랭킹 레이아웃 */
 .ranking-layout {
   display: grid;
   grid-template-columns: 1.45fr 1fr;
@@ -325,8 +365,8 @@ body {
 }
 
 .rank-num {
-  width: 30px;
-  font-size: 17px;
+  width: 34px;
+  font-size: 16px;
   font-weight: 800;
   text-align: center;
   flex-shrink: 0;
@@ -387,7 +427,6 @@ body {
   letter-spacing: -0.4px;
 }
 
-/* 실시간 배차간격 칩 */
 .headway-pill {
   display: inline-flex;
   align-items: center;
@@ -538,7 +577,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   padding: 13px 18px;
   border-radius: var(--r-md);
   font-size: 15px;
@@ -553,7 +592,7 @@ body {
 }
 
 .btn:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -564,6 +603,15 @@ body {
 
 .btn-whale:hover:not(:disabled) {
   background: var(--whale-hover);
+}
+
+.btn-discord {
+  background: var(--discord);
+  color: #FFFFFF;
+}
+
+.btn-discord:hover:not(:disabled) {
+  background: var(--discord-hover);
 }
 
 .btn-soft {
@@ -664,7 +712,7 @@ body {
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 12px;
 }
 
@@ -678,10 +726,10 @@ body {
 
 input, select, textarea {
   width: 100%;
-  padding: 13px 14px;
+  padding: 12px 14px;
   border: 1.5px solid var(--line);
   border-radius: var(--r-md);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 500;
   color: var(--text-1);
   background: #FFFFFF;
@@ -777,6 +825,7 @@ td {
 .badge-whale { background: var(--whale-soft); color: var(--whale); }
 .badge-danger { background: var(--red-bg); color: var(--red-tx); }
 .badge-warn { background: var(--amber-bg); color: var(--amber-tx); }
+.badge-leave { background: var(--purple-bg); color: var(--purple-tx); }
 
 .step-flow {
   display: flex;
@@ -844,7 +893,7 @@ td {
   background: #FFFFFF;
   border-radius: var(--r-xl);
   width: 100%;
-  max-width: 390px;
+  max-width: 400px;
   padding: 26px 24px 24px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.18);
   animation: fadeUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -862,22 +911,6 @@ td {
   font-size: 14.5px;
   color: var(--text-2);
   margin-bottom: 18px;
-}
-
-.pin-input {
-  text-align: center;
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: 12px;
-  padding: 15px;
-  margin-bottom: 18px;
-  background: var(--bg);
-  border-color: transparent;
-}
-
-.pin-input:focus {
-  background: #FFFFFF;
-  border-color: var(--whale);
 }
 
 .modal-actions {
