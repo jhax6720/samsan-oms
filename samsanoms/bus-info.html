@@ -3,18 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>버스운행정보 - 삼산여객 운행관리 시스템</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <header class="topbar">
-    <a href="index.html?home=1" class="brand">
+    <a href="index.html?home=1" class="brand" aria-label="삼산여객 홈">
       <img src="logo.png" alt="삼산여객" class="brand-logo" />
     </a>
-    <div class="nav-actions">
+    <nav class="nav-actions" aria-label="상단 메뉴">
       <a href="index.html?home=1" class="nav-chip">처음으로</a>
       <a href="portal.html" class="nav-chip primary">종사자 포털</a>
-    </div>
+    </nav>
   </header>
 
   <main class="container fade-up">
@@ -26,39 +27,39 @@
       <button type="button" class="btn btn-soft btn-sm" id="btn-refresh">새로고침</button>
     </div>
 
-    <div class="seg-tabs">
-      <button type="button" class="seg-btn active" data-tab="view-live">실시간 운행</button>
-      <button type="button" class="seg-btn" data-tab="view-logs">변동 · 취소 내역</button>
+    <div class="seg-tabs" role="tablist">
+      <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-tab="view-live">실시간 운행</button>
+      <button type="button" class="seg-btn" role="tab" aria-selected="false" data-tab="view-logs">변동 · 취소 내역</button>
     </div>
 
-    <section id="view-live" class="tab-panel active">
-      <div class="card">
+    <section id="view-live" class="tab-panel active" role="tabpanel">
+      <article class="card">
         <div class="card-head">
           <div style="display:flex; align-items:center; gap:8px;">
-            <span class="section-title">101번</span>
+            <h2 class="section-title">101번</h2>
             <span class="badge badge-working" id="count-101">0대</span>
           </div>
           <span class="headway-pill" id="headway-101">실시간 배차간격 -</span>
         </div>
         <div id="list-101"></div>
-      </div>
+      </article>
 
-      <div class="card">
+      <article class="card">
         <div class="card-head">
           <div style="display:flex; align-items:center; gap:8px;">
-            <span class="section-title">202번</span>
+            <h2 class="section-title">202번</h2>
             <span class="badge badge-working" id="count-202">0대</span>
           </div>
           <span class="headway-pill" id="headway-202">실시간 배차간격 -</span>
         </div>
         <div id="list-202"></div>
-      </div>
+      </article>
     </section>
 
-    <section id="view-logs" class="tab-panel">
-      <div class="card">
+    <section id="view-logs" class="tab-panel" role="tabpanel">
+      <article class="card">
         <div id="dispatch-log-list"></div>
-      </div>
+      </article>
     </section>
   </main>
 
