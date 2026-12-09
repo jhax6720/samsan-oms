@@ -50,14 +50,30 @@ let isBusy = false;
 
 bindAvatarFallbacks(document);
 
-function showGate({ title, desc, discordId = null, showLogin = false, showLogout = false }) {
+function showGate({
+  title,
+  desc = '',
+  discordId = null,
+  leaveEndDate = null,
+  isLeave = false,
+  showLogin = false,
+  showLogout = false
+}) {
   document.getElementById('portal-app').style.display = 'none';
   const gate = document.getElementById('portal-gate');
   gate.style.display = 'block';
 
   gate.innerHTML = `
+    ${isLeave ? `<div style="margin-bottom:12px;"><span class="badge badge-leave">휴직</span></div>` : ''}
     <h1>${escapeHtml(title)}</h1>
-    <p>${escapeHtml(desc)}</p>
+    ${
+      isLeave
+        ? `<div class="id-copy-box" style="justify-content:center; margin-top:14px;">
+            <span>종료: ${escapeHtml(leaveEndDate || '미정')}</span>
+          </div>`
+        : ''
+    }
+    ${desc ? `<p>${escapeHtml(desc)}</p>` : ''}
     ${
       discordId
         ? `<div class="id-copy-box">
@@ -178,10 +194,6 @@ document.querySelectorAll('#edit-mode-chips .choice-chip').forEach((chip) => {
 });
 
 document.getElementById('hub-btn-dispatch').addEventListener('click', () => {
-  if (currentEmp?.status === 'leave') {
-    showToast('휴직 중에는 배차를 등록할 수 없어요.');
-    return;
-  }
   if (!activeSession) {
     showToast('먼저 출근한 뒤에 배차를 등록해 주세요.');
     return;
@@ -201,10 +213,6 @@ document.getElementById('hub-btn-payroll').addEventListener('click', () => openV
 
 document.getElementById('hub-btn-attendance').addEventListener('click', async () => {
   if (isBusy) return;
-  if (currentEmp?.status === 'leave') {
-    showToast('휴직 중에는 출근할 수 없어요.');
-    return;
-  }
 
   if (!activeSession) {
     const ok = await askConfirm({ title: '지금 출근할까요?', okText: '네, 출근할게요' });
@@ -253,6 +261,8 @@ document.getElementById('btn-check-30m').addEventListener('click', async () => {
 async function refreshPortal() {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) {
+    document.getElementById('btn-admin-link').style.display = 'none';
+    document.getElementById('btn-logout').style.display = 'none';
     showGate({
       title: '종사자 포털 로그인',
       desc: '사원으로 등록된 디스코드 계정으로 로그인해 주세요.',
@@ -265,6 +275,16 @@ async function refreshPortal() {
 
   const { data, error } = await supabase.rpc('rpc_get_portal_data');
   if (error || !data?.ok) {
+    if (data?.reason === 'leave') {
+      document.getElementById('btn-admin-link').style.display = data.is_admin ? 'inline-flex' : 'none';
+      showGate({
+        title: '현재 휴직 상태입니다.',
+        desc: '휴직 기간에는 출근 및 운행 등록을 이용할 수 없어요.',
+        leaveEndDate: data.leave_end_date,
+        isLeave: true
+      });
+      return;
+    }
     if (data?.reason === 'unregistered') {
       showGate({
         title: '아직 등록되지 않은 계정이에요',
@@ -309,11 +329,7 @@ async function refreshPortal() {
   const stateBadge = document.getElementById('emp-state-badge');
   const isProbation = isProbationEmployee(emp);
 
-  if (emp.status === 'leave') {
-    stateBadge.style.display = 'inline-flex';
-    stateBadge.className = 'badge badge-leave';
-    stateBadge.textContent = '휴직 중';
-  } else if (isProbation) {
+  if (isProbation) {
     stateBadge.style.display = 'inline-flex';
     stateBadge.className = 'badge badge-warn';
     stateBadge.textContent = '수습사원';
@@ -362,11 +378,11 @@ async function refreshPortal() {
     banner30m.style.display = 'none';
   } else {
     badgeEl.className = 'badge badge-off';
-    badgeEl.textContent = emp.status === 'leave' ? '휴직' : '미근무';
+    badgeEl.textContent = '미근무';
     attBtn.className = 'action-card whale-fill';
     attEmoji.textContent = '☀️';
-    attLabel.textContent = emp.status === 'leave' ? '휴직 중이에요' : '출근할게요';
-    attSub.textContent = emp.status === 'leave' ? '출근 제한' : '근무 시작';
+    attLabel.textContent = '출근할게요';
+    attSub.textContent = '근무 시작';
     banner30m.style.display = 'none';
   }
 
@@ -715,7 +731,7 @@ function renderReportsAndHistory(reports, sessHist, openPeriod, myPayRec) {
                       <textarea id="rep-note-${escapeHtml(r.id)}" rows="2" maxlength="1000" placeholder="특이사항이 있다면 적어주세요"></textarea>
                     </div>
                     <div class="field">
-                      <label>사진 첨부</label>
+                      <label>근무증명사진 첨부</label>
                       <input type="file" accept="image/png,image/jpeg,image/webp" id="rep-file-${escapeHtml(r.id)}" />
                     </div>
                     <button type="button" class="btn btn-whale btn-sm" data-submit-report="${escapeHtml(r.id)}">보고서 제출할게요</button>
