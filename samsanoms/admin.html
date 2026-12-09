@@ -79,6 +79,10 @@
                 <option value="leave">휴직</option>
               </select>
             </div>
+            <div class="field" id="leave-end-field" style="display:none;">
+              <label for="f-emp-leave-end">휴직 마감 기한</label>
+              <input type="date" id="f-emp-leave-end" />
+            </div>
             <div class="field">
               <label for="f-emp-admin">관리자 권한</label>
               <select id="f-emp-admin">
@@ -257,6 +261,23 @@
       </section>
     </div>
   </main>
+
+  <!-- 근무증명사진 확대 보기 모달 -->
+  <div class="modal-backdrop" id="photo-modal" role="dialog" aria-modal="true" aria-labelledby="photo-modal-title">
+    <div class="modal-box" style="max-width: 540px;">
+      <h3 id="photo-modal-title">근무증명사진</h3>
+      <p class="modal-desc" id="photo-modal-meta"></p>
+      <img
+        id="photo-modal-img"
+        src=""
+        alt="근무증명사진"
+        style="width:100%; max-height:65vh; object-fit:contain; border-radius:14px; background:var(--bg); display:block;"
+      />
+      <div class="modal-actions">
+        <button type="button" class="btn btn-whale btn-full" id="btn-close-photo-modal">닫기</button>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="js/admin.js"></script>
 </body>
