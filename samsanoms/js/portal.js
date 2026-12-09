@@ -1,31 +1,19 @@
 import {
   supabase,
-  ADMIN_CODES,
   ROUTE_GUIDE,
-  isProbationEmployee,
-  getAvatarUrl,
+  escapeHtml,
+  getSafeImageUrl,
   avatarImgTag,
+  bindAvatarFallbacks,
+  startDiscordLogin,
+  isProbationEmployee,
   calculatePay,
   resizeImageFile,
-  getKSTDateString,
+  resizeReportPhoto,
   formatTime,
   formatMinutes,
-  runAutoMaintenance,
-  writeAuditLog,
   showToast
 } from './supabase-client.js';
-import {
-  registerDispatch,
-  modifyOrCancelDispatch,
-  completeDispatchTrip
-} from './dispatch-logic.js';
-
-const STORAGE_KEY = 'samsan_emp_code';
-const empCode = localStorage.getItem(STORAGE_KEY);
-
-if (!empCode) {
-  window.location.replace('index.html');
-}
 
 const RANDOM_PREFIXES = [
   '우리 회사의 중심,',
@@ -58,9 +46,42 @@ let todayDispatches = [];
 let selectedRoute = '101번';
 let selectedDirection = '월송 방면';
 let editMode = 'CHANGE';
+let isBusy = false;
 
-if (ADMIN_CODES.includes(empCode)) {
-  document.getElementById('btn-admin-link').style.display = 'inline-flex';
+bindAvatarFallbacks(document);
+
+function showGate({ title, desc, discordId = null, showLogin = false, showLogout = false }) {
+  document.getElementById('portal-app').style.display = 'none';
+  const gate = document.getElementById('portal-gate');
+  gate.style.display = 'block';
+
+  gate.innerHTML = `
+    <h1>${escapeHtml(title)}</h1>
+    <p>${escapeHtml(desc)}</p>
+    ${
+      discordId
+        ? `<div class="id-copy-box">
+            <span>내 Discord ID: ${escapeHtml(discordId)}</span>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-copy-did">복사</button>
+          </div>`
+        : ''
+    }
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      ${showLogin ? `<button type="button" class="btn btn-discord btn-full" id="btn-gate-login">디스코드로 로그인할게요</button>` : ''}
+      ${showLogout ? `<button type="button" class="btn btn-gray btn-full" id="btn-gate-logout">다른 계정으로 로그인할게요</button>` : ''}
+      <a href="bus-info.html" class="btn btn-soft btn-full" style="text-decoration:none;">버스운행정보 보러 갈게요</a>
+    </div>
+  `;
+
+  gate.querySelector('#btn-copy-did')?.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(discordId);
+    showToast('디스코드 ID를 복사했어요.');
+  });
+  gate.querySelector('#btn-gate-login')?.addEventListener('click', () => startDiscordLogin('portal.html'));
+  gate.querySelector('#btn-gate-logout')?.addEventListener('click', async () => {
+    await supabase.auth.signOut();
+    startDiscordLogin('portal.html');
+  });
 }
 
 function askConfirm({ title, desc = '', okText = '네, 할게요', danger = false }) {
@@ -103,7 +124,14 @@ document.querySelectorAll('[data-back]').forEach((btn) => {
   btn.addEventListener('click', () => openView('view-hub'));
 });
 
-// 프로필 사진 업로드
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  const ok = await askConfirm({ title: '로그아웃할까요?', okText: '로그아웃할게요', danger: true });
+  if (ok) {
+    await supabase.auth.signOut();
+    window.location.href = 'index.html?home=1';
+  }
+});
+
 const fileInput = document.getElementById('profile-file-input');
 document.getElementById('btn-change-avatar').addEventListener('click', () => fileInput.click());
 document.getElementById('btn-change-avatar-rank').addEventListener('click', () => fileInput.click());
@@ -112,32 +140,15 @@ fileInput.addEventListener('change', async () => {
   const file = fileInput.files?.[0];
   if (!file) return;
   try {
-    const resized = await resizeImageFile(file, 240);
-    const { error } = await supabase
-      .from('employees')
-      .update({ profile_image: resized, updated_at: new Date().toISOString() })
-      .eq('emp_code', empCode);
-
-    if (error) throw error;
+    const resized = await resizeImageFile(file, 240, 0.82);
+    const { data: res, error } = await supabase.rpc('rpc_update_avatar', { p_profile_image: resized });
+    if (error || !res?.ok) throw new Error(res?.error || '업로드 실패');
     showToast('프로필 사진을 바꿨어요.');
     await refreshPortal();
   } catch (err) {
-    showToast('사진을 올리지 못했어요.');
+    showToast(err.message || '사진을 올리지 못했어요.');
   } finally {
     fileInput.value = '';
-  }
-});
-
-document.getElementById('btn-reset-device').addEventListener('click', async () => {
-  const ok = await askConfirm({
-    title: '기기 등록을 해제할까요?',
-    desc: '다음부터 사원번호를 다시 입력해야 해요.',
-    okText: '해제할게요',
-    danger: true
-  });
-  if (ok) {
-    localStorage.removeItem(STORAGE_KEY);
-    window.location.href = 'index.html?home=1';
   }
 });
 
@@ -167,6 +178,10 @@ document.querySelectorAll('#edit-mode-chips .choice-chip').forEach((chip) => {
 });
 
 document.getElementById('hub-btn-dispatch').addEventListener('click', () => {
+  if (currentEmp?.status === 'leave') {
+    showToast('휴직 중에는 배차를 등록할 수 없어요.');
+    return;
+  }
   if (!activeSession) {
     showToast('먼저 출근한 뒤에 배차를 등록해 주세요.');
     return;
@@ -185,41 +200,27 @@ document.getElementById('hub-btn-reports').addEventListener('click', () => openV
 document.getElementById('hub-btn-payroll').addEventListener('click', () => openView('view-payroll'));
 
 document.getElementById('hub-btn-attendance').addEventListener('click', async () => {
+  if (isBusy) return;
+  if (currentEmp?.status === 'leave') {
+    showToast('휴직 중에는 출근할 수 없어요.');
+    return;
+  }
+
   if (!activeSession) {
     const ok = await askConfirm({ title: '지금 출근할까요?', okText: '네, 출근할게요' });
     if (!ok) return;
 
-    const today = getKSTDateString();
-    const { data: prev } = await supabase
-      .from('attendance_sessions')
-      .select('session_no')
-      .eq('emp_code', empCode)
-      .eq('work_date', today);
+    isBusy = true;
+    const { data: res, error } = await supabase.rpc('rpc_clock_in');
+    isBusy = false;
 
-    const nextNo = (prev?.length || 0) + 1;
-    const { error } = await supabase.from('attendance_sessions').insert({
-      emp_code: empCode,
-      work_date: today,
-      session_no: nextNo,
-      clock_in: new Date().toISOString(),
-      status: 'working'
-    });
-
-    if (error) {
-      showToast('출근 처리에 실패했어요.');
+    if (error || !res?.ok) {
+      showToast(res?.error || '출근 처리에 실패했어요.');
       return;
     }
-
-    await writeAuditLog(empCode, currentEmp.name, '근태관리', '출근 처리', `${today} ${nextNo}차 출근`);
     showToast('출근했어요! 오늘도 안전 운행하세요.');
     await refreshPortal();
   } else {
-    const uncompleted = todayDispatches.filter((d) => d.status === 'active');
-    if (uncompleted.length > 0) {
-      showToast(`${uncompleted[0].route_no} ${uncompleted[0].vehicle_no}호 운행을 먼저 마쳐주세요.`);
-      return;
-    }
-
     const ok = await askConfirm({
       title: '오늘 근무를 마치고 퇴근할까요?',
       desc: '퇴근하면 근무기록이 자동으로 만들어져요.',
@@ -228,84 +229,100 @@ document.getElementById('hub-btn-attendance').addEventListener('click', async ()
     });
     if (!ok) return;
 
-    const now = new Date();
-    const workMinutes = Math.max(1, Math.floor((now - new Date(activeSession.clock_in)) / 60000));
+    isBusy = true;
+    const { data: res, error } = await supabase.rpc('rpc_clock_out');
+    isBusy = false;
 
-    await supabase
-      .from('attendance_sessions')
-      .update({ clock_out: now.toISOString(), status: 'completed', work_minutes: workMinutes })
-      .eq('id', activeSession.id);
-
-    await supabase
-      .from('employees')
-      .update({ total_work_minutes: (currentEmp.total_work_minutes || 0) + workMinutes })
-      .eq('emp_code', empCode);
-
-    await supabase.from('work_reports').insert({
-      session_id: activeSession.id,
-      emp_code: empCode,
-      emp_name: currentEmp.name,
-      position: currentEmp.position,
-      assigned_route: currentEmp.assigned_route,
-      work_date: activeSession.work_date,
-      session_no: activeSession.session_no,
-      clock_in: activeSession.clock_in,
-      clock_out: now.toISOString(),
-      work_minutes: workMinutes,
-      session_trips: activeSession.session_trips || 0,
-      cumulative_trips: currentEmp.monthly_trips || 0
-    });
-
-    await writeAuditLog(empCode, currentEmp.name, '근태관리', '퇴근 처리 및 근무기록 자동생성', `${workMinutes}분`);
+    if (error || !res?.ok) {
+      showToast(res?.error || '퇴근 처리에 실패했어요.');
+      return;
+    }
     showToast('퇴근 처리됐어요. 수고하셨어요!');
     await refreshPortal();
   }
 });
 
 document.getElementById('btn-check-30m').addEventListener('click', async () => {
-  if (!activeSession) return;
-  await supabase
-    .from('attendance_sessions')
-    .update({ check_30m_status: 'confirmed', check_30m_at: new Date().toISOString() })
-    .eq('id', activeSession.id);
-
-  await writeAuditLog(empCode, currentEmp.name, '근태관리', '30분 근무 확인 완료', `세션 ID:${activeSession.id}`);
-  showToast('근무 확인이 완료됐어요.');
-  await refreshPortal();
+  const { data: res } = await supabase.rpc('rpc_check_30m');
+  if (res?.ok) {
+    showToast('근무 확인이 완료됐어요.');
+    await refreshPortal();
+  }
 });
 
 async function refreshPortal() {
-  await runAutoMaintenance();
-  const today = getKSTDateString();
-
-  const { data: emp, error } = await supabase
-    .from('employees')
-    .select('*')
-    .eq('emp_code', empCode)
-    .single();
-
-  if (error || !emp || emp.status === 'resigned') {
-    localStorage.removeItem(STORAGE_KEY);
-    window.location.replace('index.html');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) {
+    showGate({
+      title: '종사자 포털 로그인',
+      desc: '사원으로 등록된 디스코드 계정으로 로그인해 주세요.',
+      showLogin: true
+    });
     return;
   }
+
+  document.getElementById('btn-logout').style.display = 'inline-flex';
+
+  const { data, error } = await supabase.rpc('rpc_get_portal_data');
+  if (error || !data?.ok) {
+    if (data?.reason === 'unregistered') {
+      showGate({
+        title: '아직 등록되지 않은 계정이에요',
+        desc: '관리자에게 아래 디스코드 ID를 알려주고 사원 등록을 요청해 주세요.',
+        discordId: data.discord_id,
+        showLogout: true
+      });
+      return;
+    }
+    if (data?.reason === 'resigned') {
+      showGate({
+        title: '퇴사 처리된 계정이에요',
+        desc: '이용 권한이 종료되었어요. 문의 사항은 관리자에게 연락해 주세요.',
+        showLogout: true
+      });
+      return;
+    }
+    showGate({
+      title: '다시 로그인해 주세요',
+      desc: '인증 정보를 확인하지 못했어요.',
+      showLogin: true
+    });
+    return;
+  }
+
+  document.getElementById('portal-gate').style.display = 'none';
+  document.getElementById('portal-app').style.display = 'block';
+
+  const emp = data.emp;
   currentEmp = emp;
 
+  document.getElementById('btn-admin-link').style.display = emp.is_admin ? 'inline-flex' : 'none';
+
   const avatarEl = document.getElementById('emp-avatar');
-  delete avatarEl.dataset.fb;
-  avatarEl.src = getAvatarUrl(emp);
+  delete avatarEl.dataset.fallbackUsed;
+  avatarEl.src = getSafeImageUrl(emp.profile_image);
 
   document.getElementById('emp-random-prefix').textContent = pickedPrefix;
   document.getElementById('emp-greeting').textContent = `${emp.name}님 안녕하세요!`;
-  document.getElementById('emp-meta').textContent = `${emp.emp_code} · ${emp.position} · ${emp.assigned_route}`;
+  document.getElementById('emp-meta').textContent = `${emp.department} · ${emp.position} · ${emp.assigned_route}`;
 
+  const stateBadge = document.getElementById('emp-state-badge');
   const isProbation = isProbationEmployee(emp);
-  document.getElementById('emp-probation-badge').style.display = isProbation ? 'inline-flex' : 'none';
-  document.getElementById('hub-btn-training').style.display = isProbation ? 'flex' : 'none';
 
-  if (isProbation) {
-    await renderTrainingInfo();
+  if (emp.status === 'leave') {
+    stateBadge.style.display = 'inline-flex';
+    stateBadge.className = 'badge badge-leave';
+    stateBadge.textContent = '휴직 중';
+  } else if (isProbation) {
+    stateBadge.style.display = 'inline-flex';
+    stateBadge.className = 'badge badge-warn';
+    stateBadge.textContent = '수습사원';
+  } else {
+    stateBadge.style.display = 'none';
   }
+
+  document.getElementById('hub-btn-training').style.display = isProbation ? 'flex' : 'none';
+  if (isProbation) renderTrainingInfo(data.training);
 
   if (emp.assigned_route === '101번' || emp.assigned_route === '202번') {
     selectedRoute = emp.assigned_route;
@@ -314,14 +331,7 @@ async function refreshPortal() {
     });
   }
 
-  const { data: sessions } = await supabase
-    .from('attendance_sessions')
-    .select('*')
-    .eq('emp_code', empCode)
-    .eq('work_date', today)
-    .order('session_no', { ascending: true });
-
-  const allTodaySessions = sessions || [];
+  const allTodaySessions = data.todaySessions || [];
   activeSession = allTodaySessions.find((s) => s.status === 'working') || null;
 
   const badgeEl = document.getElementById('emp-status-badge');
@@ -352,11 +362,11 @@ async function refreshPortal() {
     banner30m.style.display = 'none';
   } else {
     badgeEl.className = 'badge badge-off';
-    badgeEl.textContent = '미근무';
+    badgeEl.textContent = emp.status === 'leave' ? '휴직' : '미근무';
     attBtn.className = 'action-card whale-fill';
     attEmoji.textContent = '☀️';
-    attLabel.textContent = '출근할게요';
-    attSub.textContent = '근무 시작';
+    attLabel.textContent = emp.status === 'leave' ? '휴직 중이에요' : '출근할게요';
+    attSub.textContent = emp.status === 'leave' ? '출근 제한' : '근무 시작';
     banner30m.style.display = 'none';
   }
 
@@ -370,27 +380,7 @@ async function refreshPortal() {
     todayTrips += s.session_trips || 0;
   });
 
-  // 현재 열린 정산기간 내 본인 레코드(예외 정상지급 여부 확인)
-  const { data: openPeriod } = await supabase
-    .from('settlement_periods')
-    .select('*')
-    .eq('status', 'open')
-    .order('id', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  let myPayRec = null;
-  if (openPeriod) {
-    const { data: rec } = await supabase
-      .from('payroll_records')
-      .select('*')
-      .eq('period_id', openPeriod.id)
-      .eq('emp_code', empCode)
-      .maybeSingle();
-    myPayRec = rec;
-  }
-
-  const payInfo = calculatePay(emp, emp.monthly_trips || 0, myPayRec?.is_exception_full_pay);
+  const payInfo = calculatePay(emp, emp.monthly_trips || 0, data.myPayRec?.is_exception_full_pay);
 
   document.getElementById('stat-today-time').textContent = formatMinutes(todayWorkMins);
   document.getElementById('stat-month-trips').textContent = `${emp.monthly_trips || 0}탕`;
@@ -400,54 +390,26 @@ async function refreshPortal() {
 
   document.getElementById('hub-trips-sub').textContent = `오늘 ${todayTrips}탕 완료`;
 
-  const { data: disps } = await supabase
-    .from('dispatches')
-    .select('*')
-    .eq('emp_code', empCode)
-    .eq('operation_date', today)
-    .order('departure_time', { ascending: false });
-
-  todayDispatches = disps || [];
+  todayDispatches = data.todayDispatches || [];
   renderDispatches();
-  await renderRanking();
-  await renderReportsAndHistory(openPeriod, myPayRec);
+  renderRanking(data.ranking || []);
+  renderReportsAndHistory(data.reports || [], data.sessionHistory || [], data.openPeriod, data.myPayRec);
 }
 
-// 랭킹 및 나의 근무 현황 렌더링
-async function renderRanking() {
-  const { data: emps } = await supabase
-    .from('employees')
-    .select('emp_code, name, nickname, position, monthly_trips, total_work_minutes, profile_image')
-    .neq('status', 'resigned');
-
-  const list = (emps || []).sort((a, b) => {
-    const diff = (b.monthly_trips || 0) - (a.monthly_trips || 0);
-    if (diff !== 0) return diff;
-    return (b.total_work_minutes || 0) - (a.total_work_minutes || 0);
-  });
-
-  // 동점자 공동 석차 계산
-  let prevTrips = null;
-  let currentRank = 0;
-  const ranked = list.map((e, idx) => {
-    const trips = e.monthly_trips || 0;
-    if (trips !== prevTrips) {
-      currentRank = idx + 1;
-      prevTrips = trips;
-    }
-    return { ...e, rank: currentRank, trips };
-  });
-
+function renderRanking(ranked) {
   const totalCount = ranked.length;
   const avgTrips =
     totalCount > 0
-      ? (ranked.reduce((acc, r) => acc + r.trips, 0) / totalCount).toFixed(1)
+      ? (ranked.reduce((acc, r) => acc + (r.trips || 0), 0) / totalCount).toFixed(1)
       : '0.0';
 
-  const me = ranked.find((r) => r.emp_code === empCode) || {
-    ...currentEmp,
+  const me = ranked.find((r) => r.is_me) || {
+    display_name: currentEmp.name,
+    position: currentEmp.position,
+    profile_image: currentEmp.profile_image,
     rank: totalCount,
-    trips: currentEmp?.monthly_trips || 0
+    trips: currentEmp?.monthly_trips || 0,
+    is_me: true
   };
 
   document.getElementById('hub-rank-sub').textContent = `현재 ${me.rank}등 · ${me.trips}탕`;
@@ -456,54 +418,48 @@ async function renderRanking() {
   const top3 = ranked.slice(0, 3);
 
   const renderRow = (item, forceMe = false) => {
-    const isMe = item.emp_code === empCode;
-    const cls = forceMe || isMe ? 'is-me' : item.rank === 1 ? 'top-1' : '';
-    const displayName = item.nickname || item.name;
+    const cls = forceMe || item.is_me ? 'is-me' : item.rank === 1 ? 'top-1' : '';
     return `
       <div class="rank-row ${cls}">
         <div class="rank-left">
-          <div class="rank-num">${medal[item.rank] || `${item.rank}등`}</div>
+          <div class="rank-num">${medal[item.rank] || `${escapeHtml(item.rank)}등`}</div>
           ${avatarImgTag(item)}
           <div style="min-width:0;">
-            <div class="rank-name">${displayName}${isMe ? ' (나)' : ''}</div>
-            <div class="rank-sub">${item.position}</div>
+            <div class="rank-name">${escapeHtml(item.display_name)}${item.is_me ? ' (나)' : ''}</div>
+            <div class="rank-sub">${escapeHtml(item.position)}</div>
           </div>
         </div>
-        <div class="rank-trips">${item.trips}탕</div>
+        <div class="rank-trips">${escapeHtml(item.trips)}탕</div>
       </div>
     `;
   };
 
-  document.getElementById('ranking-board').innerHTML = `
+  const board = document.getElementById('ranking-board');
+  board.innerHTML = `
     ${top3.map((item) => renderRow(item, false)).join('')}
     <hr class="rank-divider" />
     <div style="font-size:13px; font-weight:700; color:var(--text-3); margin-bottom:8px;">나의 등수</div>
     ${renderRow(me, true)}
   `;
+  bindAvatarFallbacks(board);
 
   document.getElementById('ranking-side-stats').innerHTML = `
     <div class="stat-side-box">
       <span class="label">평균 운행횟수</span>
-      <span class="val">${avgTrips}탕</span>
+      <span class="val">${escapeHtml(avgTrips)}탕</span>
     </div>
     <div class="stat-side-box">
       <span class="label">나의 운행횟수</span>
-      <span class="val">${me.trips}탕</span>
+      <span class="val">${escapeHtml(me.trips)}탕</span>
     </div>
     <div class="stat-side-box">
       <span class="label">나의 석차</span>
-      <span class="val">${me.rank}등 / ${totalCount}명</span>
+      <span class="val">${escapeHtml(me.rank)}등 / ${escapeHtml(totalCount)}명</span>
     </div>
   `;
 }
 
-async function renderTrainingInfo() {
-  const { data: tr } = await supabase
-    .from('employee_trainings')
-    .select('*')
-    .eq('emp_code', empCode)
-    .maybeSingle();
-
+function renderTrainingInfo(tr) {
   const edu = tr || {
     route_edu_status: 'pending',
     route_edu_date: '',
@@ -553,9 +509,9 @@ async function renderTrainingInfo() {
           <span class="badge ${s1.badge}">${s1.text}</span>
         </div>
         <div style="font-size:13.5px; color:var(--text-2);">
-          일정: ${edu.route_edu_date || '미정'} · 담당: ${edu.route_edu_instructor || '배정 대기'}
+          일정: ${escapeHtml(edu.route_edu_date || '미정')} · 담당: ${escapeHtml(edu.route_edu_instructor || '배정 대기')}
         </div>
-        ${edu.route_edu_note ? `<div style="font-size:13.5px; color:var(--text-1); margin-top:6px; background:var(--bg); padding:10px 12px; border-radius:10px;">${edu.route_edu_note}</div>` : ''}
+        ${edu.route_edu_note ? `<div style="font-size:13.5px; color:var(--text-1); margin-top:6px; background:var(--bg); padding:10px 12px; border-radius:10px;">${escapeHtml(edu.route_edu_note)}</div>` : ''}
       </div>
     </div>
 
@@ -566,9 +522,9 @@ async function renderTrainingInfo() {
           <span class="badge ${s2.badge}">${s2.text}</span>
         </div>
         <div style="font-size:13.5px; color:var(--text-2);">
-          일정: ${edu.practice_date || '노선교육 후 안내'} · 담당: ${edu.practice_instructor || '배정 대기'}
+          일정: ${escapeHtml(edu.practice_date || '노선교육 후 안내')} · 담당: ${escapeHtml(edu.practice_instructor || '배정 대기')}
         </div>
-        ${edu.practice_note ? `<div style="font-size:13.5px; color:var(--text-1); margin-top:6px; background:var(--bg); padding:10px 12px; border-radius:10px;">${edu.practice_note}</div>` : ''}
+        ${edu.practice_note ? `<div style="font-size:13.5px; color:var(--text-1); margin-top:6px; background:var(--bg); padding:10px 12px; border-radius:10px;">${escapeHtml(edu.practice_note)}</div>` : ''}
       </div>
     </div>
   `;
@@ -578,16 +534,14 @@ async function renderTrainingInfo() {
       ([routeNo, info]) => `
       <div class="route-guide-box">
         <div style="display:flex; align-items:center; justify-content:space-between;">
-          <strong style="font-size:17px; color:var(--whale);">${routeNo}</strong>
-          <span class="badge badge-whale">${info.interval}</span>
+          <strong style="font-size:17px; color:var(--whale);">${escapeHtml(routeNo)}</strong>
+          <span class="badge badge-whale">${escapeHtml(info.interval)}</span>
         </div>
         <div style="font-size:13.5px; margin-top:8px; display:flex; flex-direction:column; gap:3px;">
-          <div><strong>월송터미널행</strong> · 매시 ${info.wolsong}분</div>
-          <div><strong>삼산터미널행</strong> · 매시 ${info.samsan}분</div>
+          <div><strong>월송터미널행</strong> · 매시 ${escapeHtml(info.wolsong)}분</div>
+          <div><strong>삼산터미널행</strong> · 매시 ${escapeHtml(info.samsan)}분</div>
         </div>
-        <div class="route-stops">
-          ${info.stops.join(' → ')}
-        </div>
+        <div class="route-stops">${escapeHtml(info.stops.join(' → '))}</div>
       </div>
     `
     )
@@ -597,6 +551,7 @@ async function renderTrainingInfo() {
 function bindTripActions(container, activeList) {
   container.querySelectorAll('[data-complete-id]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (isBusy) return;
       const target = activeList.find((d) => String(d.id) === btn.dataset.completeId);
       if (!target) return;
 
@@ -606,13 +561,17 @@ function bindTripActions(container, activeList) {
       });
       if (!ok) return;
 
-      try {
-        const res = await completeDispatchTrip(target, currentEmp);
-        showToast(res.roundTripCreated ? '운행을 마쳤어요! 왕복 1탕이 올라갔어요.' : '운행을 마쳤어요.');
-        await refreshPortal();
-      } catch (err) {
-        showToast(err.message);
+      isBusy = true;
+      const { data: res, error } = await supabase.rpc('rpc_complete_dispatch', { p_dispatch_id: target.id });
+      isBusy = false;
+
+      if (error || !res?.ok) {
+        showToast(res?.error || '운행종료 처리에 실패했어요.');
+        return;
       }
+
+      showToast(res.roundTripCreated ? '운행을 마쳤어요! 왕복 1탕이 올라갔어요.' : '운행을 마쳤어요.');
+      await refreshPortal();
     });
   });
 
@@ -641,15 +600,15 @@ function renderDispatches() {
           <div>
             <div style="display:flex; align-items:center; gap:6px; margin-bottom:3px;">
               <span class="badge badge-working">운행 중</span>
-              <strong style="font-size:16px;">${d.route_no} · ${d.direction}</strong>
+              <strong style="font-size:16px;">${escapeHtml(d.route_no)} · ${escapeHtml(d.direction)}</strong>
             </div>
             <div style="font-size:14px; color:var(--text-2); font-weight:600;">
-              ${d.vehicle_no}호 · ${formatTime(d.departure_time)} 출발
+              ${escapeHtml(d.vehicle_no)}호 · ${escapeHtml(formatTime(d.departure_time))} 출발
             </div>
           </div>
           <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-whale btn-sm" data-complete-id="${d.id}">운행 마칠게요</button>
-            <button type="button" class="btn btn-gray btn-sm" data-edit-id="${d.id}">변경·취소</button>
+            <button type="button" class="btn btn-whale btn-sm" data-complete-id="${escapeHtml(d.id)}">운행 마칠게요</button>
+            <button type="button" class="btn btn-gray btn-sm" data-edit-id="${escapeHtml(d.id)}">변경·취소</button>
           </div>
         </div>
       `
@@ -667,12 +626,12 @@ function renderDispatches() {
         (d) => `
         <div class="list-item">
           <div>
-            <strong style="font-size:16px;">${d.route_no} · ${d.direction}</strong>
-            <div style="font-size:13.5px; color:var(--text-2);">${d.vehicle_no}호 · ${formatTime(d.departure_time)} 출발</div>
+            <strong style="font-size:16px;">${escapeHtml(d.route_no)} · ${escapeHtml(d.direction)}</strong>
+            <div style="font-size:13.5px; color:var(--text-2);">${escapeHtml(d.vehicle_no)}호 · ${escapeHtml(formatTime(d.departure_time))} 출발</div>
           </div>
           <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-whale btn-sm" data-complete-id="${d.id}">운행 마칠게요</button>
-            <button type="button" class="btn btn-gray btn-sm" data-edit-id="${d.id}">변경·취소</button>
+            <button type="button" class="btn btn-whale btn-sm" data-complete-id="${escapeHtml(d.id)}">운행 마칠게요</button>
+            <button type="button" class="btn btn-gray btn-sm" data-edit-id="${escapeHtml(d.id)}">변경·취소</button>
           </div>
         </div>
       `
@@ -698,8 +657,8 @@ function renderDispatches() {
         return `
           <div class="list-item">
             <div>
-              <strong>${d.route_no} · ${d.direction} (${d.vehicle_no}호)</strong>
-              <div style="font-size:13px; color:var(--text-3);">${formatTime(d.departure_time)} 출발</div>
+              <strong>${escapeHtml(d.route_no)} · ${escapeHtml(d.direction)} (${escapeHtml(d.vehicle_no)}호)</strong>
+              <div style="font-size:13px; color:var(--text-3);">${escapeHtml(formatTime(d.departure_time))} 출발</div>
             </div>
             ${statusMap[d.status] || ''}
           </div>
@@ -709,68 +668,67 @@ function renderDispatches() {
   }
 }
 
-async function renderReportsAndHistory(openPeriod, myPayRec) {
-  const { data: reports } = await supabase
-    .from('work_reports')
-    .select('*')
-    .eq('emp_code', empCode)
-    .order('created_at', { ascending: false })
-    .limit(12);
-
-  const pendingCnt = (reports || []).filter((r) => !r.is_locked).length;
+function renderReportsAndHistory(reports, sessHist, openPeriod, myPayRec) {
+  const pendingCnt = reports.filter((r) => !r.is_locked).length;
   document.getElementById('hub-reports-sub').textContent =
     pendingCnt > 0 ? `미작성 ${pendingCnt}건` : '모두 작성했어요';
 
   const reportBox = document.getElementById('work-report-list');
-  if (!reports || reports.length === 0) {
+  if (reports.length === 0) {
     reportBox.innerHTML = `<div class="empty-box">퇴근하면 근무보고서가 자동으로 생겨요</div>`;
   } else {
     reportBox.innerHTML = reports
-      .map(
-        (r) => `
-        <div style="padding:18px 0; border-bottom:1px solid var(--line);">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <strong style="font-size:16px;">${r.work_date} (${r.session_no}차)</strong>
-            <span class="badge ${r.is_locked ? 'badge-completed' : 'badge-warn'}">
-              ${r.is_locked ? '제출 완료' : '작성 필요'}
-            </span>
+      .map((r) => {
+        const safePhoto =
+          r.photo_data && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(r.photo_data)
+            ? `<img src="${r.photo_data}" alt="첨부사진" style="max-width:200px; border-radius:10px; margin-top:10px;" />`
+            : '';
+
+        return `
+          <div style="padding:18px 0; border-bottom:1px solid var(--line);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <strong style="font-size:16px;">${escapeHtml(r.work_date)} (${escapeHtml(r.session_no)}차)</strong>
+              <span class="badge ${r.is_locked ? 'badge-completed' : 'badge-warn'}">
+                ${r.is_locked ? '제출 완료' : '작성 필요'}
+              </span>
+            </div>
+            <div style="font-size:13.5px; color:var(--text-2); margin-bottom:12px;">
+              ${escapeHtml(formatTime(r.clock_in))} ~ ${escapeHtml(formatTime(r.clock_out))} · ${escapeHtml(formatMinutes(r.work_minutes))} · ${escapeHtml(r.session_trips)}탕
+            </div>
+            ${
+              r.is_locked
+                ? `<div style="background:var(--bg); padding:14px; border-radius:14px; font-size:14px;">
+                    <div><strong>사고 여부:</strong> ${r.has_accident ? '사고 있었어요' : '없었어요'}</div>
+                    <div style="margin-top:4px;"><strong>특이사항:</strong> ${escapeHtml(r.special_notes || '없음')}</div>
+                    ${safePhoto}
+                  </div>`
+                : `<div class="form-stack">
+                    <div class="field">
+                      <label>사고가 있었나요?</label>
+                      <select id="rep-acc-${escapeHtml(r.id)}">
+                        <option value="false">아니요, 없었어요</option>
+                        <option value="true">네, 사고가 있었어요</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label>특이사항</label>
+                      <textarea id="rep-note-${escapeHtml(r.id)}" rows="2" maxlength="1000" placeholder="특이사항이 있다면 적어주세요"></textarea>
+                    </div>
+                    <div class="field">
+                      <label>사진 첨부</label>
+                      <input type="file" accept="image/png,image/jpeg,image/webp" id="rep-file-${escapeHtml(r.id)}" />
+                    </div>
+                    <button type="button" class="btn btn-whale btn-sm" data-submit-report="${escapeHtml(r.id)}">보고서 제출할게요</button>
+                  </div>`
+            }
           </div>
-          <div style="font-size:13.5px; color:var(--text-2); margin-bottom:12px;">
-            ${formatTime(r.clock_in)} ~ ${formatTime(r.clock_out)} · ${formatMinutes(r.work_minutes)} · ${r.session_trips}탕
-          </div>
-          ${
-            r.is_locked
-              ? `<div style="background:var(--bg); padding:14px; border-radius:14px; font-size:14px;">
-                  <div><strong>사고 여부:</strong> ${r.has_accident ? '사고 있었어요' : '없었어요'}</div>
-                  <div style="margin-top:4px;"><strong>특이사항:</strong> ${r.special_notes || '없음'}</div>
-                  ${r.photo_data ? `<img src="${r.photo_data}" alt="첨부사진" style="max-width:200px; border-radius:10px; margin-top:10px;" />` : ''}
-                </div>`
-              : `<div class="form-stack">
-                  <div class="field">
-                    <label>사고가 있었나요?</label>
-                    <select id="rep-acc-${r.id}">
-                      <option value="false">아니요, 없었어요</option>
-                      <option value="true">네, 사고가 있었어요</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label>특이사항</label>
-                    <textarea id="rep-note-${r.id}" rows="2" placeholder="특이사항이 있다면 적어주세요"></textarea>
-                  </div>
-                  <div class="field">
-                    <label>사진 첨부</label>
-                    <input type="file" accept="image/*" id="rep-file-${r.id}" />
-                  </div>
-                  <button type="button" class="btn btn-whale btn-sm" data-submit-report="${r.id}">보고서 제출할게요</button>
-                </div>`
-          }
-        </div>
-      `
-      )
+        `;
+      })
       .join('');
 
     reportBox.querySelectorAll('[data-submit-report]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (isBusy) return;
         const ok = await askConfirm({
           title: '이대로 보고서를 제출할까요?',
           desc: '제출한 뒤에는 수정할 수 없어요.',
@@ -778,37 +736,34 @@ async function renderReportsAndHistory(openPeriod, myPayRec) {
         });
         if (!ok) return;
 
-        const id = btn.dataset.submitReport;
+        const id = Number(btn.dataset.submitReport);
         const hasAccident = document.getElementById(`rep-acc-${id}`).value === 'true';
         const notes = document.getElementById(`rep-note-${id}`).value.trim();
-        const fileInput = document.getElementById(`rep-file-${id}`);
+        const fileInputEl = document.getElementById(`rep-file-${id}`);
 
         let photoData = null;
-        if (fileInput.files && fileInput.files[0]) {
-          photoData = await new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.readAsDataURL(fileInput.files[0]);
-          });
+        if (fileInputEl.files && fileInputEl.files[0]) {
+          try {
+            photoData = await resizeReportPhoto(fileInputEl.files[0], 900, 0.78);
+          } catch {
+            showToast('사진을 처리하지 못했어요.');
+            return;
+          }
         }
 
-        const { error } = await supabase
-          .from('work_reports')
-          .update({
-            has_accident: hasAccident,
-            special_notes: notes,
-            photo_data: photoData,
-            is_locked: true,
-            submitted_at: new Date().toISOString()
-          })
-          .eq('id', id)
-          .eq('is_locked', false);
+        isBusy = true;
+        const { data: res, error } = await supabase.rpc('rpc_submit_work_report', {
+          p_report_id: id,
+          p_has_accident: hasAccident,
+          p_notes: notes,
+          p_photo_data: photoData
+        });
+        isBusy = false;
 
-        if (error) {
-          showToast('저장 중 문제가 생겼어요.');
+        if (error || !res?.ok) {
+          showToast(res?.error || '저장 중 문제가 생겼어요.');
           return;
         }
-        await writeAuditLog(empCode, currentEmp.name, '근무보고', '근무보고서 제출', `ID:${id}`);
         showToast('근무보고서를 제출했어요.');
         await refreshPortal();
       });
@@ -822,8 +777,8 @@ async function renderReportsAndHistory(openPeriod, myPayRec) {
   const totalPay = basePay + bonus;
 
   document.getElementById('my-payroll-summary').innerHTML = `
-    <div class="list-item"><span style="color:var(--text-2);">현재 직급</span><strong>${currentEmp.position} (${fullBase.toLocaleString()}원)</strong></div>
-    <div class="list-item"><span style="color:var(--text-2);">이번 정산 완료 탕수</span><strong>${trips}탕 (최소 10탕)</strong></div>
+    <div class="list-item"><span style="color:var(--text-2);">현재 직급</span><strong>${escapeHtml(currentEmp.position)} (${fullBase.toLocaleString()}원)</strong></div>
+    <div class="list-item"><span style="color:var(--text-2);">이번 정산 완료 탕수</span><strong>${escapeHtml(trips)}탕 (최소 10탕)</strong></div>
     <div class="list-item">
       <span style="color:var(--text-2);">적용 지급률</span>
       ${
@@ -838,7 +793,7 @@ async function renderReportsAndHistory(openPeriod, myPayRec) {
       (currentEmp.abnormal_pay_months || 0) > 0
         ? `<div class="list-item">
             <span style="color:var(--text-2);">비정상 월급 누적</span>
-            <span class="badge ${currentEmp.abnormal_pay_months >= 2 ? 'badge-danger' : 'badge-warn'}">${currentEmp.abnormal_pay_months}개월</span>
+            <span class="badge ${currentEmp.abnormal_pay_months >= 2 ? 'badge-danger' : 'badge-warn'}">${escapeHtml(currentEmp.abnormal_pay_months)}개월</span>
           </div>`
         : ''
     }
@@ -849,30 +804,23 @@ async function renderReportsAndHistory(openPeriod, myPayRec) {
     </div>
   `;
 
-  const { data: sessHist } = await supabase
-    .from('attendance_sessions')
-    .select('*')
-    .eq('emp_code', empCode)
-    .order('created_at', { ascending: false })
-    .limit(12);
-
   document.getElementById('my-session-history').innerHTML =
-    !sessHist || sessHist.length === 0
+    sessHist.length === 0
       ? `<div class="empty-box">출퇴근 기록이 없어요</div>`
       : sessHist
           .map(
             (s) => `
           <div class="list-item">
             <div>
-              <strong>${s.work_date} (${s.session_no}차)</strong>
+              <strong>${escapeHtml(s.work_date)} (${escapeHtml(s.session_no)}차)</strong>
               <div style="font-size:13px; color:var(--text-3);">
-                ${formatTime(s.clock_in)} ~ ${s.clock_out ? formatTime(s.clock_out) : '근무 중'}
+                ${escapeHtml(formatTime(s.clock_in))} ~ ${s.clock_out ? escapeHtml(formatTime(s.clock_out)) : '근무 중'}
               </div>
             </div>
             <div style="text-align:right;">
-              <strong>${s.session_trips}탕</strong>
+              <strong>${escapeHtml(s.session_trips)}탕</strong>
               <div style="font-size:13px; color:var(--text-3);">
-                ${s.status === 'working' ? '진행 중' : formatMinutes(s.work_minutes)}
+                ${s.status === 'working' ? '진행 중' : escapeHtml(formatMinutes(s.work_minutes))}
               </div>
             </div>
           </div>
@@ -882,6 +830,7 @@ async function renderReportsAndHistory(openPeriod, myPayRec) {
 }
 
 document.getElementById('btn-register-dispatch').addEventListener('click', async () => {
+  if (isBusy) return;
   const vehicleNo = document.getElementById('disp-vehicle').value.trim();
   if (!vehicleNo) {
     showToast('차량번호를 입력해 주세요.');
@@ -895,48 +844,59 @@ document.getElementById('btn-register-dispatch').addEventListener('click', async
   });
   if (!ok) return;
 
-  try {
-    const created = await registerDispatch({
-      emp: currentEmp,
-      sessionId: activeSession.id,
-      routeNo: selectedRoute,
-      direction: selectedDirection,
-      vehicleNo
-    });
-    document.getElementById('disp-vehicle').value = '';
-    showToast(`${formatTime(created.departure_time)} 출발로 등록됐어요!`);
-    openView('view-hub');
-    await refreshPortal();
-  } catch (err) {
-    showToast(err.message);
+  isBusy = true;
+  const { data: res, error } = await supabase.rpc('rpc_register_dispatch', {
+    p_route_no: selectedRoute,
+    p_direction: selectedDirection,
+    p_vehicle_no: vehicleNo
+  });
+  isBusy = false;
+
+  if (error || !res?.ok) {
+    showToast(res?.error || '배차 등록에 실패했어요.');
+    return;
   }
+
+  document.getElementById('disp-vehicle').value = '';
+  showToast(`${formatTime(res.departure_time)} 출발로 등록됐어요!`);
+  openView('view-hub');
+  await refreshPortal();
 });
 
-document.getElementById('btn-close-disp-modal').addEventListener('click', () => {
-  document.getElementById('disp-edit-modal').classList.remove('open');
+const editModal = document.getElementById('disp-edit-modal');
+document.getElementById('btn-close-disp-modal').addEventListener('click', () => editModal.classList.remove('open'));
+editModal.addEventListener('click', (e) => {
+  if (e.target === editModal) editModal.classList.remove('open');
 });
 
 document.getElementById('btn-save-disp-edit').addEventListener('click', async () => {
-  const id = document.getElementById('edit-disp-id').value;
+  if (isBusy) return;
+  const id = Number(document.getElementById('edit-disp-id').value);
   const newTime = document.getElementById('edit-disp-time').value;
   const reason = document.getElementById('edit-disp-reason').value;
-  const target = todayDispatches.find((d) => String(d.id) === String(id));
-  if (!target) return;
 
-  try {
-    await modifyOrCancelDispatch({
-      dispatch: target,
-      actorName: currentEmp.name,
-      actorCode: empCode,
-      mode: editMode,
-      newDepartureHHMM: newTime,
-      reason
-    });
-    document.getElementById('disp-edit-modal').classList.remove('open');
-    showToast(editMode === 'CANCEL' ? '배차를 취소했어요.' : '출발시각을 변경했어요.');
-    await refreshPortal();
-  } catch (err) {
-    showToast(err.message);
+  isBusy = true;
+  const { data: res, error } = await supabase.rpc('rpc_modify_dispatch', {
+    p_dispatch_id: id,
+    p_mode: editMode,
+    p_new_hhmm: newTime || '',
+    p_reason: reason
+  });
+  isBusy = false;
+
+  if (error || !res?.ok) {
+    showToast(res?.error || '배차 변경에 실패했어요.');
+    return;
+  }
+
+  editModal.classList.remove('open');
+  showToast(editMode === 'CANCEL' ? '배차를 취소했어요.' : '출발시각을 변경했어요.');
+  await refreshPortal();
+});
+
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+    refreshPortal();
   }
 });
 
