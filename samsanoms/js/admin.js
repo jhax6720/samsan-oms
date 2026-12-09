@@ -15,6 +15,8 @@ import {
 
 let adminUser = null;
 
+const VALID_PHOTO_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
+
 document.querySelectorAll('.seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
@@ -24,6 +26,17 @@ document.querySelectorAll('.seg-btn').forEach((btn) => {
   });
 });
 
+function toggleLeaveEndField() {
+  const isLeave = document.getElementById('f-emp-status').value === 'leave';
+  const field = document.getElementById('leave-end-field');
+  field.style.display = isLeave ? 'block' : 'none';
+  if (!isLeave) {
+    document.getElementById('f-emp-leave-end').value = '';
+  }
+}
+
+document.getElementById('f-emp-status').addEventListener('change', toggleLeaveEndField);
+
 document.getElementById('f-emp-pos').addEventListener('change', (e) => {
   const statusEl = document.getElementById('f-emp-status');
   if (e.target.value === '수습사원') {
@@ -31,6 +44,17 @@ document.getElementById('f-emp-pos').addEventListener('change', (e) => {
   } else if (statusEl.value === 'probation') {
     statusEl.value = 'active';
   }
+  toggleLeaveEndField();
+});
+
+// 근무증명사진 확대 모달 닫기
+const photoModal = document.getElementById('photo-modal');
+document.getElementById('btn-close-photo-modal').addEventListener('click', () => photoModal.classList.remove('open'));
+photoModal.addEventListener('click', (e) => {
+  if (e.target === photoModal) photoModal.classList.remove('open');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') photoModal.classList.remove('open');
 });
 
 function showAdminGate({ title, desc, showLogin = false, showLogout = false }) {
@@ -110,13 +134,6 @@ async function loadEmployees() {
 
   const list = emps || [];
 
-  const statusBadge = {
-    active: '<span class="badge badge-working">재직</span>',
-    probation: '<span class="badge badge-warn">수습</span>',
-    leave: '<span class="badge badge-leave">휴직</span>',
-    resigned: '<span class="badge badge-off">퇴사</span>'
-  };
-
   const adjSelect = document.getElementById('adj-emp-did');
   adjSelect.innerHTML = list
     .filter((e) => e.status !== 'resigned')
@@ -126,6 +143,13 @@ async function loadEmployees() {
   const tbody = document.getElementById('adm-emp-tbody');
   tbody.innerHTML = list
     .map((e) => {
+      let statusHtml = '<span class="badge badge-off">퇴사</span>';
+      if (e.status === 'active') statusHtml = '<span class="badge badge-working">재직</span>';
+      else if (e.status === 'probation') statusHtml = '<span class="badge badge-warn">수습</span>';
+      else if (e.status === 'leave') {
+        statusHtml = `<span class="badge badge-leave">휴직${e.leave_end_date ? ` (~${escapeHtml(e.leave_end_date)})` : ''}</span>`;
+      }
+
       const abMonths = e.abnormal_pay_months || 0;
       const abBadge =
         abMonths >= 2
@@ -143,7 +167,7 @@ async function loadEmployees() {
           <td style="font-family:monospace; font-size:12.5px; color:var(--text-2);">${escapeHtml(e.discord_id)}</td>
           <td>${escapeHtml(e.position)}</td>
           <td>${escapeHtml(e.assigned_route)} · ${escapeHtml(e.department || '-')}</td>
-          <td>${statusBadge[e.status] || escapeHtml(e.status)}</td>
+          <td>${statusHtml}</td>
           <td><strong>${escapeHtml(e.monthly_trips || 0)}탕</strong></td>
           <td>${abBadge}</td>
           <td style="display:flex; gap:6px;">
@@ -169,7 +193,9 @@ async function loadEmployees() {
       document.getElementById('f-emp-route').value = target.assigned_route;
       document.getElementById('f-emp-dept').value = target.department || '운수부';
       document.getElementById('f-emp-status').value = target.status === 'resigned' ? 'active' : target.status;
+      document.getElementById('f-emp-leave-end').value = target.leave_end_date || '';
       document.getElementById('f-emp-admin').value = target.is_admin ? 'true' : 'false';
+      toggleLeaveEndField();
       showToast(`${target.name}님 정보를 불러왔어요.`);
     });
   });
@@ -182,7 +208,7 @@ async function loadEmployees() {
 
       await supabase
         .from('employees')
-        .update({ status: 'resigned', is_admin: false, resigned_at: getKSTDateString() })
+        .update({ status: 'resigned', is_admin: false, leave_end_date: null, resigned_at: getKSTDateString() })
         .eq('discord_id', did);
 
       await writeAuditLog(adminUser.discord_id, adminUser.name, '사원관리', '퇴사 처리', `${target?.name || ''} (${did})`);
@@ -199,6 +225,7 @@ document.getElementById('btn-save-emp').addEventListener('click', async () => {
   const assigned_route = document.getElementById('f-emp-route').value;
   const department = document.getElementById('f-emp-dept').value.trim() || '운수부';
   const status = document.getElementById('f-emp-status').value;
+  const leave_end_date = status === 'leave' ? document.getElementById('f-emp-leave-end').value : null;
   const is_admin = document.getElementById('f-emp-admin').value === 'true';
   const base_salary = POSITION_SALARIES[position] ?? 20000;
 
@@ -208,6 +235,10 @@ document.getElementById('btn-save-emp').addEventListener('click', async () => {
   }
   if (!name) {
     showToast('사원명을 입력해 주세요.');
+    return;
+  }
+  if (status === 'leave' && !leave_end_date) {
+    showToast('휴직 마감 기한을 선택해 주세요.');
     return;
   }
   if (discord_id === adminUser.discord_id && !is_admin) {
@@ -222,6 +253,7 @@ document.getElementById('btn-save-emp').addEventListener('click', async () => {
     assigned_route,
     department,
     status,
+    leave_end_date: leave_end_date || null,
     base_salary,
     is_admin,
     updated_at: new Date().toISOString()
@@ -238,13 +270,12 @@ document.getElementById('btn-save-emp').addEventListener('click', async () => {
       .upsert({ discord_id }, { onConflict: 'discord_id', ignoreDuplicates: true });
   }
 
-  await writeAuditLog(
-    adminUser.discord_id,
-    adminUser.name,
-    '사원관리',
-    '사원 등록/수정',
-    `${name} (${discord_id}) / ${position} / ${status}`
-  );
+  const detail =
+    status === 'leave'
+      ? `${name} (${discord_id}) / ${position} / 휴직 (종료: ${leave_end_date})`
+      : `${name} (${discord_id}) / ${position} / ${status}`;
+
+  await writeAuditLog(adminUser.discord_id, adminUser.name, '사원관리', '사원 등록/수정', detail);
   showToast(`${name}님 정보를 저장했어요.`);
   await loadAllAdminData();
 });
@@ -750,7 +781,7 @@ async function loadDailySummary() {
 
     if (e.status === 'leave') {
       offCnt++;
-      statusHtml = '<span class="badge badge-leave">휴직</span>';
+      statusHtml = `<span class="badge badge-leave">휴직${e.leave_end_date ? ` (~${escapeHtml(e.leave_end_date)})` : ''}</span>`;
     } else if (isWorking) {
       workingCnt++;
       statusHtml = '<span class="badge badge-working">출근 중</span>';
@@ -806,23 +837,66 @@ async function loadLogsAndReports() {
     supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(60)
   ]);
 
-  document.getElementById('adm-work-reports').innerHTML =
-    !reports || reports.length === 0
-      ? `<div class="empty-box">보고서가 없어요</div>`
-      : `<div class="table-wrap"><table><thead><tr><th>날짜</th><th>사원</th><th>근무</th><th>탕수</th><th>사고</th><th>특이사항</th></tr></thead><tbody>
-          ${reports
-            .map(
-              (r) => `<tr>
-                <td>${escapeHtml(r.work_date)} (${escapeHtml(r.session_no)}차)</td>
-                <td>${escapeHtml(r.emp_name)}</td>
-                <td>${escapeHtml(formatMinutes(r.work_minutes))}</td>
-                <td>${escapeHtml(r.session_trips)}탕</td>
-                <td>${r.has_accident ? '<span class="badge badge-danger">사고</span>' : '정상'}</td>
-                <td>${escapeHtml(r.special_notes || '-')}</td>
-              </tr>`
-            )
-            .join('')}
-        </tbody></table></div>`;
+  const reportList = reports || [];
+  const reportContainer = document.getElementById('adm-work-reports');
+
+  if (reportList.length === 0) {
+    reportContainer.innerHTML = `<div class="empty-box">보고서가 없어요</div>`;
+  } else {
+    reportContainer.innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>날짜</th>
+              <th>사원</th>
+              <th>근무</th>
+              <th>탕수</th>
+              <th>사고</th>
+              <th>특이사항</th>
+              <th>근무증명사진</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${reportList
+              .map((r, idx) => {
+                const hasPhoto = typeof r.photo_data === 'string' && VALID_PHOTO_RE.test(r.photo_data);
+                const photoCell = hasPhoto
+                  ? `<button type="button" data-view-photo-idx="${idx}" style="border:none; background:none; padding:0; cursor:pointer; display:flex; align-items:center; gap:8px;">
+                      <img src="${r.photo_data}" alt="근무증명사진" style="width:48px; height:48px; object-fit:cover; border-radius:10px; border:1px solid var(--line);" />
+                      <span class="badge badge-whale">크게 보기</span>
+                    </button>`
+                  : '<span style="color:var(--text-3); font-size:13px;">미첨부</span>';
+
+                return `
+                  <tr>
+                    <td>${escapeHtml(r.work_date)} (${escapeHtml(r.session_no)}차)</td>
+                    <td><strong>${escapeHtml(r.emp_name)}</strong></td>
+                    <td>${escapeHtml(formatMinutes(r.work_minutes))}</td>
+                    <td>${escapeHtml(r.session_trips)}탕</td>
+                    <td>${r.has_accident ? '<span class="badge badge-danger">사고</span>' : '정상'}</td>
+                    <td>${escapeHtml(r.special_notes || '-')}</td>
+                    <td>${photoCell}</td>
+                  </tr>
+                `;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    reportContainer.querySelectorAll('[data-view-photo-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rep = reportList[Number(btn.dataset.viewPhotoIdx)];
+        if (!rep || !VALID_PHOTO_RE.test(rep.photo_data)) return;
+        document.getElementById('photo-modal-meta').textContent =
+          `${rep.emp_name} · ${rep.work_date} (${rep.session_no}차 근무) · ${rep.session_trips}탕`;
+        document.getElementById('photo-modal-img').src = rep.photo_data;
+        photoModal.classList.add('open');
+      });
+    });
+  }
 
   document.getElementById('adm-audit-tbody').innerHTML = (logs || [])
     .map(
