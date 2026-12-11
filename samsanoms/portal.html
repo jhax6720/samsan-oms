@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>종사자 포털 - 삼산여객</title>
-  <link rel="stylesheet" href="css/style.css?v=3" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body>
   <input type="file" id="profile-file-input" accept="image/png,image/jpeg,image/webp" hidden />
 
-  <div id="portal-gate-wrap" style="display:none; padding:20px;">
+  <div id="portal-gate-wrap" class="is-hidden" style="padding:20px;">
     <section id="portal-gate" class="auth-gate fade-up"></section>
   </div>
 
-  <div id="portal-app" class="emp-shell" style="display:none;">
-    <div class="emp-mobile-bar">
+  <div id="portal-app" class="emp-shell is-hidden">
+    <header class="emp-mobile-bar">
       <button type="button" class="btn btn-gray btn-sm" id="btn-sb-open">☰ 메뉴</button>
-      <img src="logo2.png" alt="삼산여객" />
+      <a href="index.html?home=1" aria-label="삼산여객 홈"><img src="logo2.png" alt="삼산여객 종사자포털" /></a>
       <a href="bus-info.html" class="nav-chip">운행정보</a>
-    </div>
+    </header>
 
     <div class="sb-overlay" id="sb-overlay"></div>
 
@@ -107,7 +107,7 @@
       <div class="emp-inner">
         <section id="view-hub" class="fade-up">
           <div class="dash-header">
-            <div>
+            <div style="min-width:0;">
               <img src="logo3.png" alt="삼산여객" class="dash-brand-logo" />
               <div class="dash-greeting">
                 <div id="emp-random-prefix"></div>
@@ -261,6 +261,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/portal.js"></script>
+  <script type="module" src="js/portal.js?v=4"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>삼산여객 메인포털</title>
-  <link rel="stylesheet" href="css/style.css?v=3" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body>
   <header class="topbar">
@@ -32,15 +32,21 @@
 
     <!-- 1. 홈 & 광고 -->
     <section id="tab-home" class="tab-panel active">
-      <div class="portal-hero">
-        <h1>삼산여객</h1>
-        <div class="slogan">두 길이 만나, 삼산을 잇다.</div>
-        <p>삼산여객 홈페이지에 오신걸 환영합니다.</p>
+      <div class="portal-hero reveal">
+        <div class="portal-hero-inner">
+          <div class="hero-eyebrow">삼산면 공영버스 · 101번 · 202번 전 구간 무료</div>
+          <h1>삼산여객</h1>
+          <div class="slogan">두 길이 만나, 삼산을 잇다.</div>
+          <p>삼산여객 홈페이지에 오신걸 환영합니다.</p>
+        </div>
       </div>
 
       <div class="ad-grid">
-        <article class="ad-card">
-          <img src="ad1.png" alt="대성화물" />
+        <article class="ad-card ad-warm reveal">
+          <div class="ad-media">
+            <span class="ad-tag">삼산 맛집</span>
+            <img src="ad1.png" alt="대성화물" />
+          </div>
           <div class="ad-body">
             <h3>맛있는 제육볶음과 생선정식이 있는 맛집, 대성화물</h3>
             <p>대성화물은 맛있는 제육정식과 생선정식을 합리적인 가격에 제공합니다. 많은 관심 부탁드립니다.</p>
@@ -48,8 +54,11 @@
           </div>
         </article>
 
-        <article class="ad-card">
-          <img src="ad2.png" alt="대게1번가" />
+        <article class="ad-card ad-ocean reveal">
+          <div class="ad-media">
+            <span class="ad-tag">울진 대표 맛집</span>
+            <img src="ad2.png" alt="대게1번가" />
+          </div>
           <div class="ad-body">
             <h3>대게1번가</h3>
             <p>울진군에서 대게를 제대로 먹을 수 있는 식당 '대게1번가' 입니다.</p>
@@ -57,16 +66,22 @@
           </div>
         </article>
 
-        <article class="ad-card">
-          <img src="ad3.png" alt="기성모임회" />
+        <article class="ad-card ad-community reveal">
+          <div class="ad-media">
+            <span class="ad-tag">면민 모임</span>
+            <img src="ad3.png" alt="기성모임회" />
+          </div>
           <div class="ad-body">
             <h3>면민 모두가 참여하는 즐거운 모임단체, 기성모임회</h3>
             <p>기성모임회는 여러 이벤트부터, 모두가 자유롭게 참여하는 모임까지 다양한 혜택을 제공합니다. 많은 참여 부탁드립니다.</p>
           </div>
         </article>
 
-        <article class="ad-card">
-          <img src="ad4.png" alt="삼산면 보건지소 후원" />
+        <article class="ad-card ad-care reveal">
+          <div class="ad-media">
+            <span class="ad-tag">보건 후원 안내</span>
+            <img src="ad4.png" alt="삼산면 보건지소 후원" />
+          </div>
           <div class="ad-body">
             <h3>면민의 보건과 건강을 위해, 삼산면 보건지소에 후원하여주세요.</h3>
             <p>최근 삼산면 보건지소는 예산 부족으로 인하여 의약품 및 의료장비 확보에 어려움을 겪고 있으며, 이로 인한 면민 여러분의 치료비 부담이 증가하고 있습니다.
@@ -80,22 +95,24 @@
 
     <!-- 2. 삼산여객 소개 -->
     <section id="tab-about" class="tab-panel">
-      <div class="intro-gif-hero">
+      <div class="intro-gif-hero reveal">
         <div class="intro-gif-inner">
+          <div class="hero-eyebrow">ABOUT SAMSAN PASSENGER</div>
           <h2>삼산여객이 당신과 만나기까지</h2>
           <p>삼산여객 홈페이지를 찾아주셔서
 진심으로 감사드립니다.</p>
         </div>
       </div>
 
-      <article class="card" style="text-align:center;">
-        <h2 class="section-title" style="font-size:22px;">삼산여객을 소개합니다.</h2>
-        <p style="color:var(--whale); font-weight:700; margin-top:6px;">새로운 운송업으로 삼산을 이롭게</p>
+      <article class="intro-lead-card reveal">
+        <h2 class="section-title" style="font-size:23px;">삼산여객을 소개합니다.</h2>
+        <p class="gradient-text" style="font-size:17px; font-weight:800; margin-top:6px;">새로운 운송업으로 삼산을 이롭게</p>
       </article>
 
-      <article class="story-row">
-        <img src="sl1.png" alt="두 길이 만나, 삼산을 잇다" />
-        <div>
+      <article class="story-row reveal">
+        <div class="story-media"><img src="sl1.png" alt="두 길이 만나, 삼산을 잇다" /></div>
+        <div class="story-content">
+          <span class="story-num">01 · 출범</span>
           <h3>두 길이 만나, 삼산을 잇다.</h3>
           <p>삼산교통(공영)과 금아여객은 9월 18일 통합하여 새로운 버스 회사 삼산여객으로 출범했습니다.
 
@@ -103,9 +120,10 @@
         </div>
       </article>
 
-      <article class="story-row">
-        <img src="sl2.png" alt="삼산과 월송을 잇다" />
-        <div>
+      <article class="story-row reverse reveal">
+        <div class="story-media"><img src="sl2.png" alt="삼산과 월송을 잇다" /></div>
+        <div class="story-content">
+          <span class="story-num">02 · 노선과 차량</span>
           <h3>삼산과 월송을 잇다.</h3>
           <p>삼산여객은 삼산터미널 ↔ 월송해수욕장을 연결하는 두 노선을 운행합니다.
 
@@ -116,36 +134,44 @@
         </div>
       </article>
 
-      <article class="story-row">
-        <img src="sl3.png" alt="삼산면민과의 약속" />
-        <div>
+      <article class="story-row reveal">
+        <div class="story-media"><img src="sl3.png" alt="삼산면민과의 약속" /></div>
+        <div class="story-content">
+          <span class="story-num">03 · 약속</span>
           <h3>삼산면민과의 약속</h3>
           <p>두 회사가 쌓아 온 운행 경험과 주민 여러분의 신뢰를 바탕으로, 안전한 운행과 철저한 차량 관리, 책임 있는 운영에 힘쓰겠습니다. 주민의 목소리에 귀 기울이며, 마을과 마을을 잇고 일상에 편리함을 더하는 삼산의 공영교통이 되겠습니다.</p>
         </div>
       </article>
 
-      <article class="card" style="text-align:center; padding:32px 24px;">
-        <p style="font-size:18px; font-weight:800; line-height:1.6;">앞으로도 삼산여객은 면민여러분과 함께 발전하는 운수업이 되겠습니다.</p>
-        <p style="margin-top:12px; color:var(--text-2); font-weight:600;">감사합니다.</p>
-        <p style="margin-top:6px; color:var(--whale); font-weight:800;">두 길이 만나, 삼산을 잇다.</p>
+      <article class="promise-banner reveal">
+        <p style="font-size:20px; font-weight:800; line-height:1.55;">앞으로도 삼산여객은 면민여러분과 함께 발전하는 운수업이 되겠습니다.</p>
+        <p style="margin-top:12px; opacity:0.88; font-weight:600;">감사합니다.</p>
+        <p style="margin-top:8px; font-size:15px; font-weight:800; color:#C8DEFF;">두 길이 만나, 삼산을 잇다.</p>
       </article>
 
-      <article class="card">
-        <img src="sl4.png" alt="삼산여객 심벌" class="symbol-img" />
+      <article class="card reveal">
+        <div class="symbol-stage">
+          <img src="sl4.png" alt="삼산여객 심벌" class="symbol-img" />
+        </div>
         <h3 class="section-title" style="margin-bottom:10px;">삼산여객 심벌 소개</h3>
-        <p style="font-size:14.5px; color:var(--text-2); line-height:1.75;">
+        <p style="font-size:14.5px; color:var(--text-2); line-height:1.78;">
           삼산여객의 심벌은 삼산의 영문명 Samsan의 첫 글자 ‘S’를 바탕으로, 마을과 사람을 잇는 길을 형상화하였습니다.
           부드럽게 이어지는 곡선은 삼산 곳곳을 연결하는 버스 노선과 주민의 일상에 함께하는 공영교통을 나타냅니다.
           안쪽의 두 곡선에는 삼산교통과 금아리무진(금아여객)이 쌓아 온 두 여정이 하나로 이어진다는 의미를 담았습니다.
           파랑·하늘색·자주색은 삼산 농어촌버스의 차량 도색에서 가져온 색상으로, 주민에게 익숙한 지역 교통의 정체성을 계승합니다.
           같은 방향으로 흐르는 선은 주민을 위한 공영교통으로 함께 나아가겠다는 의지를 표현합니다.
         </p>
-        <div style="margin-top:10px; font-weight:800; color:var(--whale);">2026 -</div>
+        <div class="swatch-row">
+          <span class="swatch-chip"><span class="swatch-dot" style="background:#1B3B6F;"></span>파랑</span>
+          <span class="swatch-chip"><span class="swatch-dot" style="background:#66A8E8;"></span>하늘색</span>
+          <span class="swatch-chip"><span class="swatch-dot" style="background:#B8295A;"></span>자주색</span>
+          <span class="swatch-chip" style="color:var(--whale);">2026 -</span>
+        </div>
       </article>
 
-      <article class="card">
+      <article class="card reveal">
         <h3 class="section-title">삼산여객 히스토리</h3>
-        <div style="font-size:18px; font-weight:800; color:var(--whale); margin-top:10px;">2026</div>
+        <div style="font-size:20px; font-weight:800; margin-top:8px;" class="gradient-text">2026</div>
         <div class="history-list">
           <div class="history-item"><span class="history-date">11.21</span><span>2대 공동사장 공룡 퇴임</span></div>
           <div class="history-item"><span class="history-date">11.03</span><span>신형 BS090 운행시작</span></div>
@@ -157,32 +183,32 @@
           <div class="history-item"><span class="history-date">09.19</span><span>홈페이지 개설</span></div>
           <div class="history-item"><span class="history-date">09.18</span><span>삼산교통과 금아여객 통합으로 삼산여객 출범</span></div>
         </div>
-        <p style="font-size:14px; color:var(--text-2); margin-top:14px;">
+        <div class="route-guide-box" style="margin-top:16px; margin-bottom:0; font-size:14px; color:var(--text-2);">
           삼산여객은 삼산교통과 금아리무진이 통합하여 나온 공영 버스 회사입니다.<br />
           삼산교통과 금아리무진을 계승하지만, 법인은 다른점 참고하시기 바랍니다.
-        </p>
+        </div>
       </article>
 
-      <article class="card">
-        <div style="text-align:center; margin-bottom:16px;">
-          <p style="font-size:15px; font-weight:700; color:var(--text-2); margin-bottom:10px;">삼산여객은 삼산면사무소가 관리합니다.</p>
+      <article class="card reveal">
+        <div style="text-align:center; margin-bottom:18px;">
+          <p style="font-size:15px; font-weight:700; color:var(--text-2); margin-bottom:12px;">삼산여객은 삼산면사무소가 관리합니다.</p>
           <img src="sl5.png" alt="삼산면사무소 X 삼산여객" class="partner-img" />
         </div>
         <div class="list-item"><span style="color:var(--text-2);">도로명</span><strong>경북 울진군 삼산면 삼산로 659</strong></div>
         <div class="list-item"><span style="color:var(--text-2);">지번</span><strong>경북 울진군 삼산면 척산리 260</strong></div>
         <div class="list-item">
           <span style="color:var(--text-2);">누리소통망 서비스(Discord)</span>
-          <a href="https://discord.gg/GatNVzbatm" target="_blank" rel="noopener noreferrer" class="md-link">https://discord.gg/GatNVzbatm</a>
+          <a href="https://discord.gg/GatNVzbatm" target="_blank" rel="noopener noreferrer" class="btn btn-discord btn-sm" style="text-decoration:none;">디스코드 바로가기 →</a>
         </div>
       </article>
     </section>
 
     <!-- 3. 노선정보 -->
     <section id="tab-routes" class="tab-panel">
-      <article class="card">
+      <article class="card route-hero-card reveal">
         <div class="card-head">
           <div>
-            <h2 class="section-title">삼산여객 버스 노선정보 안내</h2>
+            <h2 class="section-title" style="font-size:21px;">삼산여객 버스 노선정보 안내</h2>
             <p style="font-size:14px; color:var(--text-2); margin-top:4px;">삼산여객의 모든 버스노선 정보뿐만 아니라 탑승시 꼭 필요한 정보를 확인하실수 있습니다.</p>
           </div>
           <a href="bus-info.html" class="btn btn-whale btn-sm" style="text-decoration:none;">버스운행정보 안내 바로가기 →</a>
@@ -190,37 +216,37 @@
         <p style="font-size:13.5px; color:var(--text-2);">실시간 배차정보를 확인하시려면 해당 사이트에서 '버스운행정보 안내' 탭으로 들어가시기 바랍니다.</p>
       </article>
 
-      <article class="card">
+      <article class="card reveal">
         <h3 class="section-title" style="margin-bottom:8px;">서행 통과 정류장 안내</h3>
-        <p style="font-size:14px; color:var(--text-2); margin-bottom:12px;">
+        <p style="font-size:14px; color:var(--text-2); margin-bottom:14px;">
           아래 정류장에는 서행 통과합니다. 이용에 참고하시기 바랍니다.<br />
           [사유: 승객이 미쳐 하차벨을 못내렸을경우를 대비, 그외 안전상의 이유]
         </p>
-        <div class="route-guide-box">
-          <strong>202번</strong>
+        <div class="route-guide-box route-box-202">
+          <span class="badge route-badge-202">202번</span>
           <div class="route-stops">삼산터미널, 부서자동차, 삼산낚시터.삼산교, 울진수렵장, 삼산운전면허시험장입구, 사하원전.갈매입구, 월송항</div>
         </div>
-        <div class="route-guide-box" style="margin-bottom:0;">
-          <strong>101번</strong>
+        <div class="route-guide-box route-box-101" style="margin-bottom:0;">
+          <span class="badge route-badge-101">101번</span>
           <div class="route-stops">삼산터미널, 삼산항, 벼건조저장센터, 삼산낚시터.삼산교, 월송119안전센터, 월송항</div>
         </div>
       </article>
 
-      <article class="card">
+      <article class="card reveal">
         <h3 class="section-title" style="margin-bottom:14px;">노선별 배차시간표</h3>
         <div class="ad-grid">
-          <div class="route-guide-box" style="margin-bottom:0;">
-            <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
-              <strong style="font-size:17px; color:var(--whale);">101번</strong>
-              <span class="badge badge-whale">12분 간격</span>
+          <div class="route-guide-box route-box-101" style="margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <strong style="font-size:18px; color:var(--route-101);">101번</strong>
+              <span class="badge route-badge-101">12분 간격</span>
             </div>
             <div style="font-size:14px;"><strong>월송방면</strong> · 00 12 24 36 48</div>
             <div style="font-size:14px; margin-top:4px;"><strong>삼산방면</strong> · 12 24 36 48 00</div>
           </div>
-          <div class="route-guide-box" style="margin-bottom:0;">
-            <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
-              <strong style="font-size:17px; color:var(--whale);">202번</strong>
-              <span class="badge badge-whale">10분 간격</span>
+          <div class="route-guide-box route-box-202" style="margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <strong style="font-size:18px; color:var(--route-202);">202번</strong>
+              <span class="badge route-badge-202">10분 간격</span>
             </div>
             <div style="font-size:14px;"><strong>월송방면</strong> · 05 15 25 35 45 55</div>
             <div style="font-size:14px; margin-top:4px;"><strong>삼산방면</strong> · 25 35 45 55 05 15</div>
@@ -228,20 +254,23 @@
         </div>
       </article>
 
-      <article class="card">
-        <h3 class="section-title">삼산여객 전체 버스 노선도</h3>
-        <img src="sl6.png" alt="삼산여객 전체 버스 노선도" class="full-img" />
+      <article class="card reveal">
+        <div class="card-head" style="margin-bottom:4px;">
+          <h3 class="section-title">삼산여객 전체 버스 노선도</h3>
+          <span class="badge badge-whale">눌러서 크게 보기</span>
+        </div>
+        <img src="sl6.png" alt="삼산여객 전체 버스 노선도" class="full-img" data-zoom-map="삼산여객 전체 버스 노선도" />
       </article>
 
-      <article class="card">
+      <article class="card reveal">
         <div class="card-head">
           <h3 class="section-title">노선별 상세 노선도</h3>
           <div class="chip-group" style="width:220px;" id="route-map-chips">
-            <button type="button" class="choice-chip selected" data-map="sl7.png" style="padding:9px;">101번</button>
-            <button type="button" class="choice-chip" data-map="sl8.png" style="padding:9px;">202번</button>
+            <button type="button" class="choice-chip selected" data-map="sl7.png" data-label="101번 상세 노선도" style="padding:9px;">101번</button>
+            <button type="button" class="choice-chip" data-map="sl8.png" data-label="202번 상세 노선도" style="padding:9px;">202번</button>
           </div>
         </div>
-        <img id="route-detail-img" src="sl7.png" alt="노선도" class="full-img" />
+        <img id="route-detail-img" src="sl7.png" alt="101번 상세 노선도" class="full-img" data-zoom-map="101번 상세 노선도" />
       </article>
     </section>
 
@@ -325,6 +354,17 @@
     </section>
   </main>
 
-  <script type="module" src="js/main.js"></script>
+  <!-- 노선도 크게 보기 모달 -->
+  <div class="modal-backdrop" id="map-zoom-modal" role="dialog" aria-modal="true" aria-labelledby="map-zoom-title">
+    <div class="modal-box modal-wide">
+      <h3 id="map-zoom-title">노선도</h3>
+      <img id="map-zoom-img" src="" alt="노선도 확대" style="width:100%; max-height:72vh; object-fit:contain; border-radius:14px; background:var(--bg); margin-top:12px;" />
+      <div class="modal-actions">
+        <button type="button" class="btn btn-whale btn-full" id="btn-close-map-modal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js?v=4"></script>
 </body>
 </html>
