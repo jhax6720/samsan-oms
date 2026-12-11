@@ -5,19 +5,76 @@ let authState = { authenticated: false, registered: false, is_admin: false, name
 let noticesCache = [];
 let praisesCache = [];
 
+// 스크롤 등장 애니메이션 (IntersectionObserver)
+let revealObserver = null;
+function initRevealFor(root = document) {
+  const els = Array.from(root.querySelectorAll('.reveal'));
+  if (!('IntersectionObserver' in window)) {
+    els.forEach((el) => el.classList.add('in-view'));
+    return;
+  }
+  if (!revealObserver) {
+    revealObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in-view');
+          revealObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08, rootMargin: '0px 0px -30px 0px' });
+  }
+  els.forEach((el, idx) => {
+    el.style.transitionDelay = `${Math.min(idx * 55, 220)}ms`;
+    revealObserver.observe(el);
+  });
+}
+
 function switchTab(tabId) {
   document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabId));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === tabId));
+  const panel = document.getElementById(tabId);
+  if (panel) {
+    initRevealFor(panel);
+    // 첫 화면에 바로 보이는 요소 즉시 노출 보장
+    setTimeout(() => {
+      panel.querySelectorAll('.reveal').forEach((el) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.top < window.innerHeight + 60) el.classList.add('in-view');
+      });
+    }, 40);
+  }
 }
+
 document.querySelectorAll('.seg-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
 
+// 101번 / 202번 노선도 부드러운 전환
+const detailImg = document.getElementById('route-detail-img');
 document.querySelectorAll('#route-map-chips .choice-chip').forEach((chip) => {
   chip.addEventListener('click', () => {
     document.querySelectorAll('#route-map-chips .choice-chip').forEach((c) => c.classList.remove('selected'));
     chip.classList.add('selected');
-    document.getElementById('route-detail-img').src = chip.dataset.map;
+    detailImg.classList.add('is-switching');
+    setTimeout(() => {
+      detailImg.src = chip.dataset.map;
+      detailImg.alt = chip.dataset.label || '상세 노선도';
+      detailImg.dataset.zoomMap = chip.dataset.label || '상세 노선도';
+      detailImg.classList.remove('is-switching');
+    }, 140);
   });
 });
+
+// 노선도 확대 모달
+const mapModal = document.getElementById('map-zoom-modal');
+document.querySelectorAll('[data-zoom-map]').forEach((img) => {
+  img.addEventListener('click', () => {
+    document.getElementById('map-zoom-title').textContent = img.dataset.zoomMap || '노선도';
+    document.getElementById('map-zoom-img').src = img.src;
+    mapModal.classList.add('open');
+  });
+});
+document.getElementById('btn-close-map-modal')?.addEventListener('click', () => mapModal.classList.remove('open'));
+mapModal?.addEventListener('click', (e) => { if (e.target === mapModal) mapModal.classList.remove('open'); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') mapModal?.classList.remove('open'); });
 
 const authBtn = document.getElementById('main-auth-btn');
 authBtn.addEventListener('click', async () => {
@@ -274,5 +331,9 @@ async function loadComplaintsAdmin() {
 }
 
 const hashTab = window.location.hash.replace('#', '');
-if (hashTab && document.getElementById(hashTab)) switchTab(hashTab);
+if (hashTab && document.getElementById(hashTab)) {
+  switchTab(hashTab);
+} else {
+  switchTab('tab-home');
+}
 initAuth();

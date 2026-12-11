@@ -58,8 +58,13 @@ document.querySelectorAll('.sb-item[data-view]').forEach((btn) => {
 document.getElementById('tri-trips').addEventListener('click', () => openView('view-payroll'));
 
 function showGate({ title, desc = '', discordId = null, leaveEndDate = null, isLeave = false, isAdmin = false, showLogin = false, showLogout = false }) {
-  document.getElementById('portal-app').style.display = 'none';
-  document.getElementById('portal-gate-wrap').style.display = 'block';
+  const appEl = document.getElementById('portal-app');
+  const wrapEl = document.getElementById('portal-gate-wrap');
+  appEl.classList.add('is-hidden');
+  appEl.style.display = '';
+  wrapEl.classList.remove('is-hidden');
+  wrapEl.style.display = '';
+
   const gate = document.getElementById('portal-gate');
   gate.innerHTML = `
     ${isLeave ? '<div style="margin-bottom:12px;"><span class="badge badge-leave">휴직</span></div>' : ''}
@@ -196,8 +201,11 @@ async function refreshPortal() {
     return;
   }
 
-  document.getElementById('portal-gate-wrap').style.display = 'none';
-  document.getElementById('portal-app').style.display = 'flex';
+  const wrapEl = document.getElementById('portal-gate-wrap');
+  const appEl = document.getElementById('portal-app');
+  wrapEl.classList.add('is-hidden');
+  appEl.classList.remove('is-hidden');
+  appEl.style.display = '';
 
   const emp = data.emp;
   currentEmp = emp;
