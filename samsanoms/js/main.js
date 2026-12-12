@@ -5,7 +5,6 @@ let authState = { authenticated: false, registered: false, is_admin: false, name
 let noticesCache = [];
 let praisesCache = [];
 
-// 스크롤 등장 애니메이션 (IntersectionObserver)
 let revealObserver = null;
 function initRevealFor(root = document) {
   const els = Array.from(root.querySelectorAll('.reveal'));
